@@ -7,32 +7,43 @@ import '../../estilos-panel.css'
 
 export default function Dashboard() {
   const { nombreCompleto, rango, nivel, tipo } = useSesion()
-  
-  const API_URL = import.meta.env.VITE_API_URL
-  
-  // Estados para los contadores reales
-  const [totalBomberos, setTotalBomberos] = useState(resumenPanel.bomberosActivos)
-  const [unidadesDisponibles, setUnidadesDisponibles] = useState(resumenPanel.unidadesDisponibles)
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-  // Efecto para consultar a la base de datos al abrir el panel
+  // Estados para los contadores reales
+  const [totalBomberosActivos, setTotalBomberosActivos] = useState(0)
+  const [unidadesDisponibles, setUnidadesDisponibles] = useState(0)
+
+  // Consulta al backend en tiempo real
   useEffect(() => {
     const cargarDatos = async () => {
       try {
-        // 1. Cargar Bomberos
-        const resBomberos = await fetch(`${API_URL}/api/Administracion/Personal/listar/`)
-        if (resBomberos.ok) {
-          const dataBomberos = await resBomberos.json()
-          setTotalBomberos(dataBomberos.length)
+        const [resBomberos, resUnidades] = await Promise.allSettled([
+          fetch(`${API_URL}/api/Administracion/Personal/listar/`),
+          fetch(`${API_URL}/api/Operacion/MaterialMayor/listar/`)
+        ])
+
+        // 1. Contar solo bomberos activos
+        if (resBomberos.status === 'fulfilled' && resBomberos.value.ok) {
+          const dataBomberos = await resBomberos.value.json()
+
+          // Filtro estricto que descarta false, 'inactivo', 'baja' y null/undefined
+          const activos = dataBomberos.filter((b) => {
+            if (b.estado === false) return false
+            if (b.estado === true) return true
+            const est = String(b.estado || '').toLowerCase().trim()
+            return est === 'activo' || est === 'true'
+          }).length
+
+          setTotalBomberosActivos(activos)
+        } else {
+          console.warn('Fallo la carga de personal:', resBomberos)
         }
 
-        // 2. Cargar Unidades (Material Mayor)
-        // Asegúrate de que esta ruta sea la que usaste para el catálogo público
-        const resUnidades = await fetch(`${API_URL}/api/Operacion/MaterialMayor/listar/`)
-        if (resUnidades.ok) {
-          const dataUnidades = await resUnidades.json()
-          // Filtramos solo los camiones que tengan su estado como "disponible"
+        // 2. Contar unidades disponibles
+        if (resUnidades.status === 'fulfilled' && resUnidades.value.ok) {
+          const dataUnidades = await resUnidades.value.json()
           const disponibles = dataUnidades.filter(
-            (u) => u.estado && u.estado.toLowerCase() === 'disponible'
+            (u) => u.estado && u.estado.toLowerCase().trim() === 'disponible'
           ).length
           setUnidadesDisponibles(disponibles)
         }
@@ -40,13 +51,12 @@ export default function Dashboard() {
         console.error("Error al cargar los datos del dashboard:", error)
       }
     }
-    
+
     cargarDatos()
   }, [API_URL])
 
-  // Actualizamos la tarjeta para que use ambos contadores dinámicos
   const stats = [
-    { valor: totalBomberos, label: 'Bomberos activos', clase: 'stat-card--verde', icono: IconoGrupo },
+    { valor: totalBomberosActivos, label: 'Bomberos activos', clase: 'stat-card--verde', icono: IconoGrupo },
     { valor: unidadesDisponibles, label: 'Unidades disponibles', clase: 'stat-card--claro', icono: IconoCamion },
     { valor: resumenPanel.turnosAbiertos, label: 'Turnos abiertos', clase: 'stat-card--ambar', icono: IconoCalendario },
     { valor: resumenPanel.postulacionesPendientes, label: 'Postulaciones pendientes', clase: 'stat-card--rojo', icono: IconoBandeja },

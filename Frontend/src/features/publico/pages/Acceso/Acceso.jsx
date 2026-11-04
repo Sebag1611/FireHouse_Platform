@@ -3,45 +3,32 @@ import { Link, useNavigate } from 'react-router-dom'
 import Logo from '../../../../components/ui/Logo'
 import { IconoEscudo } from '../../../../components/ui/Icono'
 import { useSesion } from '../../../privado/context/SesionContext'
+import { formatearRutConGuion } from '../../../../data/formatoChileno'
 import './Acceso.css'
-const apiUrl = import.meta.env.VITE_API_URL;
+
+const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
 export default function Acceso() {
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [aviso, setAviso] = useState('')
   const [cargando, setCargando] = useState(false) 
-  
+
   const navigate = useNavigate()
   const { iniciarSesion } = useSesion()
 
-  const limpiarRut = (valor) => {
-    let limpio = valor.replace(/[^0-9kK]/g, '')
-    limpio = limpio.replace(/[kK]/g, (match, offset) =>
-      offset === limpio.length - 1 ? 'K' : ''
-    )
-    return limpio.toUpperCase()
-  }
-
-  const formatearConGuion = (rutLimpio) => {
-    if (rutLimpio.length < 2) return rutLimpio
-    return `${rutLimpio.slice(0, -1)}-${rutLimpio.slice(-1)}`
-  }
-
   const cambiarRut = (e) => {
-    setUsuario(limpiarRut(e.target.value))
+    // Formatea con guión al instante a medida que se teclea
+    const formateado = formatearRutConGuion(e.target.value)
+    setUsuario(formateado)
     setAviso('')
-  }
-
-  const salirRut = () => {
-    setUsuario((actual) => formatearConGuion(limpiarRut(actual)))
   }
 
   const entrar = async (e) => {
     e.preventDefault()
-    const rut = formatearConGuion(limpiarRut(usuario))
+    const rut = usuario.trim()
     
-    if (!rut.trim() || !clave.trim()) {
+    if (!rut || !clave.trim()) {
       setAviso('Ingresa tu RUT y contraseña.')
       return
     }
@@ -86,14 +73,36 @@ export default function Acceso() {
         <form onSubmit={entrar} className="acceso__form" noValidate>
           <div className="campo">
             <label htmlFor="usuario">RUT</label>
-            <input id="usuario" value={usuario} onChange={cambiarRut} onBlur={salirRut} placeholder="12345678-9 (sin puntos)" inputMode="text" maxLength={10} autoComplete="username" disabled={cargando} />
+            <input 
+              id="usuario" 
+              value={usuario} 
+              onChange={cambiarRut} 
+              placeholder="12345678-9 (sin puntos)" 
+              inputMode="text" 
+              maxLength={10} 
+              autoComplete="username" 
+              disabled={cargando} 
+            />
           </div>
           <div className="campo">
             <label htmlFor="clave">Contraseña</label>
-            <input id="clave" type="password" value={clave} onChange={(e) => setClave(e.target.value)} placeholder="••••••••" autoComplete="current-password" disabled={cargando} />
+            <input 
+              id="clave" 
+              type="password" 
+              value={clave} 
+              onChange={(e) => setClave(e.target.value)} 
+              placeholder="••••••••" 
+              autoComplete="current-password" 
+              disabled={cargando} 
+            />
           </div>
           <Link to="#" className="acceso__recuperar">¿Olvidaste tu contraseña?</Link>
-          <button type="submit" className="btn btn-primario" style={{ width: '100%', opacity: cargando ? 0.7 : 1 }} disabled={cargando}>
+          <button 
+            type="submit" 
+            className="btn btn-primario" 
+            style={{ width: '100%', opacity: cargando ? 0.7 : 1 }} 
+            disabled={cargando}
+          >
             {cargando ? 'Conectando (puede demorar)...' : 'Iniciar sesión'}
           </button>
         </form>

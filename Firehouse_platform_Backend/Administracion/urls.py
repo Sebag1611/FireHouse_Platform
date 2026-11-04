@@ -7,6 +7,7 @@ urlpatterns = [
     path('crear-bombero/', views.crear_bombero),
     path('Personal/listar/', views.listar_personal),
     path('cambiar-rango/', views.cambiar_rango_bombero),
+    path('editar-bombero/<str:rut_bombero>/', views.editar_bombero),
     
     # Autenticación y sesión
     path('perfil/', views.obtener_perfil),

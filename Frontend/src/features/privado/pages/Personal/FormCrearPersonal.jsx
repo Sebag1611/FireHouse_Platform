@@ -14,7 +14,7 @@ export default function FormCrearPersonal({ onGuardar, onCerrar }) {
     nivel: 'Nivel 1',
     telefono: '',
     correo: '',
-    contraseña: 'pass123', // Contraseña temporal por defecto
+    contraseña: 'pass123',
     direccion: '',
     nacimiento: '',
     ingreso: '',
@@ -97,10 +97,9 @@ export default function FormCrearPersonal({ onGuardar, onCerrar }) {
             RUT *
             <input
               value={form.rut}
-              onChange={(e) => cambiarRut(e.target.value)}
-              onBlur={salirRut}
+              onChange={(e) => cambiar('rut', formatearRutConGuion(e.target.value))}
               placeholder="12345678-9"
-              maxLength={10}
+              maxLength={10} // 8 números + 1 guion + 1 verificador
               required
             />
           </label>
@@ -137,9 +136,9 @@ export default function FormCrearPersonal({ onGuardar, onCerrar }) {
             Teléfono *
             <input
               value={form.telefono}
-              onChange={(e) => cambiar('telefono', e.target.value)}
-              onBlur={() => salirTelefono('telefono')}
+              onChange={(e) => cambiar('telefono', formatearTelefono(e.target.value))}
               placeholder="+56 9 XXXX XXXX"
+              maxLength={15}
               required
             />
           </label>

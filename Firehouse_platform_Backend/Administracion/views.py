@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import transaction
+from datetime import datetime
 
 # Importaciones propias
 from Administracion.models import *
@@ -385,7 +386,84 @@ def cambiar_rango_bombero(request):
             status=status.HTTP_404_NOT_FOUND
         )
 
+@api_view(['PUT'])
+def editar_bombero(request, rut_bombero):
+    try:
+        if not validar_rut(rut_bombero):
+            return Response(
+                {"error": "RUT del bombero inválido"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
+        rut_normalizado = formatear_rut(rut_bombero)
+
+        # Buscamos la persona por el RUT normalizado o como haya llegado
+        persona = Persona.objects.filter(rut__in=[rut_normalizado, rut_bombero]).first()
+        if not persona:
+            return Response(
+                {"error": f"Persona con RUT {rut_bombero} no encontrada"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        bombero = Bombero.objects.filter(rut=persona).first()
+        if not bombero:
+            return Response(
+                {"error": "El usuario no es un bombero"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+
+        data = request.data
+
+        # 1. Campos de Persona
+        if 'telefono' in data:
+            persona.telefono = data.get('telefono')
+        if 'correo' in data:
+            persona.correo = data.get('correo')
+        if 'direccion' in data:
+            persona.direccion = data.get('direccion')
+        persona.save()
+
+        # 2. Campos de Bombero
+        if 'nivel' in data and data.get('nivel'):
+            bombero.nivel = data.get('nivel')
+
+        # Manejo de estado Booleano (True = activo, False = inactivo/baja)
+        if 'estado' in data:
+            val_estado = data.get('estado')
+            if isinstance(val_estado, bool):
+                bombero.estado = val_estado
+            elif isinstance(val_estado, str):
+                bombero.estado = val_estado.lower().strip() in ['true', 'activo', '1']
+
+        if 'ingreso' in data:
+            fecha_str = data.get('ingreso')
+            if fecha_str:
+                try:
+                    bombero.fecha_ingreso = datetime.strptime(fecha_str, "%Y-%m-%d").date()
+                except ValueError:
+                    bombero.fecha_ingreso = fecha_str
+            else:
+                bombero.fecha_ingreso = None
+
+        bombero.save()
+
+        return Response(
+            {
+                "mensaje": "Bombero actualizado correctamente",
+                "rut": persona.rut,
+                "telefono": persona.telefono,
+                "correo": persona.correo,
+                "direccion": persona.direccion,
+                "nivel": bombero.nivel,
+                "estado": "activo" if bombero.estado else "inactivo",
+                "rango": bombero.rango,
+                "fecha_ingreso": str(bombero.fecha_ingreso) if bombero.fecha_ingreso else ""
+            },
+            status=status.HTTP_200_OK
+        )
+
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 # ==========================================================
 # OBTENER PERFIL ACTUALIZADO
 # ==========================================================
@@ -808,18 +886,20 @@ def listar_personal(request):
         bomberos = Bombero.objects.select_related('rut').all()
         data = []
         for b in bomberos:
+            persona = b.rut
             data.append({
-                "rut": b.rut.rut,
-                "nombres": b.rut.nombres,
-                "apellidos": b.rut.apellidos,
-                "nombre": f"{b.rut.nombres} {b.rut.apellidos}",
-                "telefono": b.rut.telefono,
-                "correo": b.rut.correo,
-                "direccion": b.rut.direccion,
+                "rut": persona.rut,
+                "nombres": persona.nombres,
+                "apellidos": persona.apellidos,
+                "nombre": f"{persona.nombres} {persona.apellidos}".strip(),
+                "telefono": persona.telefono,
+                "correo": persona.correo,
+                "direccion": persona.direccion,
                 "rango": b.rango,
                 "nivel": b.nivel,
-                "fecha_ingreso": b.fecha_ingreso,
-                "estado": "activo" # O el estado que tengas en tu BD
+                "fecha_ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
+                "ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
+                "estado": "activo" if b.estado else "inactivo"
             })
         return Response(data, status=status.HTTP_200_OK)
     except Exception as e:
