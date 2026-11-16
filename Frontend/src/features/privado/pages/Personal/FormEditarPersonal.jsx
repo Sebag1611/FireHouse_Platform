@@ -3,6 +3,13 @@ import { IconoCerrar, IconoCheck } from '../../../../components/ui/Icono'
 import { formatearTelefono } from '../../../../data/formatoChileno'
 import { telefonoValido, correoValido } from '../../../../data/validaciones'
 
+const OPCIONES_RANGOS = [
+  { clave: 'Bombero', nombre: 'Bombero' },
+  { clave: 'Teniente', nombre: 'Teniente' },
+  { clave: 'Capitán', nombre: 'Capitán' },
+  { clave: 'Director', nombre: 'Director' }
+]
+
 export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
   // Garantizar que estado sea siempre 'activo' o 'inactivo'
   const estadoInicial = (bombero?.estado === false || String(bombero?.estado).toLowerCase() === 'inactivo')
@@ -10,6 +17,7 @@ export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
     : 'activo'
 
   const [form, setForm] = useState({
+    rango: bombero?.rango || 'Bombero',
     nivel: bombero?.nivel || 'Nivel 1',
     estado: estadoInicial,
     telefono: bombero?.telefono || '',
@@ -77,6 +85,21 @@ export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
             />
           </label>
 
+          {/* Rango Jerárquico */}
+          <label className="campo-form">
+            Rango jerárquico *
+            <select
+              value={form.rango}
+              onChange={(e) => cambiar('rango', e.target.value)}
+            >
+              {OPCIONES_RANGOS.map((r) => (
+                <option key={r.clave} value={r.clave}>
+                  {r.nombre}
+                </option>
+              ))}
+            </select>
+          </label>
+
           {/* Nivel (1 al 5) */}
           <label className="campo-form">
             Nivel operativo *
@@ -104,12 +127,23 @@ export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
             </select>
           </label>
 
+          {/* Fecha de ingreso */}
+          <label className="campo-form">
+            Fecha de ingreso
+            <input
+              type="date"
+              value={form.ingreso}
+              onChange={(e) => cambiar('ingreso', e.target.value)}
+            />
+          </label>
+
           {/* Teléfono */}
           <label className="campo-form">
             Teléfono *
             <input
               value={form.telefono}
               onChange={(e) => cambiar('telefono', formatearTelefono(e.target.value))}
+              onBlur={salirTelefono}
               placeholder="+56 9 XXXX XXXX"
               maxLength={15}
               required
@@ -124,16 +158,6 @@ export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
               value={form.correo}
               onChange={(e) => cambiar('correo', e.target.value)}
               placeholder="correo@ejemplo.cl"
-            />
-          </label>
-
-          {/* Fecha de ingreso */}
-          <label className="campo-form">
-            Fecha de ingreso
-            <input
-              type="date"
-              value={form.ingreso}
-              onChange={(e) => cambiar('ingreso', e.target.value)}
             />
           </label>
 

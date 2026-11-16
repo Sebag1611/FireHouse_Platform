@@ -12,19 +12,6 @@ import {
 import '../../estilos-panel.css'
 import './InformacionPersonal.css'
 
-/**
- * Módulo de información personal.
- *
- * Muestra la ficha de cada integrante: datos de contacto, rango,
- * tipo de sangre, disponibilidad y — lo pedido — su RÉGIMEN LABORAL
- * (5x2, 7x7, 14x14 o personalizado), relevante en zona minera para
- * saber cuándo está en faena o disponible.
- *
- * Se puede buscar por nombre y filtrar por régimen. La oficialidad
- * ve a todo el personal; el resto puede ver la información general.
- *
- * Maqueta: datos fijos. Con backend, vendrían de la API.
- */
 export default function InformacionPersonal() {
   const [personal] = useState(bomberosData)
   const [busqueda, setBusqueda] = useState('')

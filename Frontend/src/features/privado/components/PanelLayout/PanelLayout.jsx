@@ -45,7 +45,7 @@ const SECCIONES = [
     items: [
       { to: ROUTES.PANEL_COMUNICADOS, texto: 'Comunicados', icono: IconoDocumentos, rolesPermitidos: ['capitán', 'capitan', 'director', 'teniente', 'bombero'] },
       { to: ROUTES.PANEL_NOTICIAS, texto: 'Noticias', icono: IconoArchivo, rolesPermitidos: TODOS },
-      { to: ROUTES.PANEL_POSTULACIONES, texto: 'Postulaciones', icono: IconoBandeja, rolesPermitidos: ['director'] },
+      { to: ROUTES.PANEL_POSTULACIONES, texto: 'Postulaciones', icono: IconoBandeja, rolesPermitidos: ['capitán', 'capitan', 'director'] },
     ],
   },
 ]

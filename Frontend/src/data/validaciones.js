@@ -33,3 +33,23 @@ export function telefonoValido(telefono) {
   const digitos = telefono.replace(/\D/g, '')
   return digitos.length >= 9
 }
+
+/**
+ * Limpia el número de documento chileno:
+ * Deja solo letras y números, y pasa a mayúsculas.
+ * Ej: ' a-123.456.789 ' -> 'A123456789'
+ */
+export function limpiarNumeroDocumento(valor) {
+  if (!valor) return ''
+  return valor.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)
+}
+
+/**
+ * Valida que el número de documento tenga el largo real de una cédula chilena
+ * (habitualmente entre 8 y 10 caracteres alfanuméricos).
+ */
+export function numeroDocumentoValido(doc) {
+  if (!doc) return false
+  const limpio = doc.trim()
+  return /^[A-Z0-9]{8,10}$/i.test(limpio)
+}

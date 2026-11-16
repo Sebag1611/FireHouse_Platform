@@ -7,7 +7,6 @@ import { Inicio, Nosotros, DirectoresHonorarios, Unidades, Noticias, Contacto, P
 import { SesionProvider } from './features/privado/context/SesionContext'
 import LayoutPrivado from './features/privado/LayoutPrivado'
 import RutaProtegida from './features/privado/components/RutaProtegida/RutaProtegida'
-// ¡Aquí agregamos Cursos a la lista de importaciones!
 import { Dashboard, Personal, UnidadesOperativas, Turnos, Comunicados, Postulaciones, Cursos, NoticiasInternas, Emergencias, Disponibilidad, InformacionPersonal, MiPerfil } from './features/privado/pages'
 
 export default function App() {
@@ -42,7 +41,8 @@ export default function App() {
         <Route path={ROUTES.PANEL_INFO_PERSONAL} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><InformacionPersonal /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_MI_PERFIL} element={<LayoutPrivado><RutaProtegida><MiPerfil /></RutaProtegida></LayoutPrivado>} />
         
-        <Route path={ROUTES.PANEL_POSTULACIONES} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['director']}><Postulaciones /></RutaProtegida></LayoutPrivado>} />
+        {/* Postulaciones ahora disponible para Director y Capitán */}
+        <Route path={ROUTES.PANEL_POSTULACIONES} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['director', 'capitán', 'capitan']}><Postulaciones /></RutaProtegida></LayoutPrivado>} />
         
         <Route path="/panel/*" element={<Navigate to={ROUTES.PANEL} replace />} />
         <Route path="*" element={<LayoutPublico><NoEncontrado /></LayoutPublico>} />

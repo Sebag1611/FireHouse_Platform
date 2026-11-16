@@ -1,57 +1,74 @@
 import { useState, useRef } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { IconoArchivo, IconoCheck } from '../../../../components/ui/Icono'
+import { formatearRutConGuion, formatearTelefono } from '../../../../data/formatoChileno'
 import '../../../../assets/styles/formularios.css'
 import './Postular.css'
 
+const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 const REGEX_EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const FORMATOS = ['application/pdf', 'image/jpeg', 'image/jpg', 'image/png']
 const MAX_MB = 5
 
-// Los tres documentos obligatorios para postular (criterio HU-04)
+// Validador y limpiador de número de documento chileno (letras y números, 8 a 10 chars)
+function limpiarNumeroDocumento(valor) {
+  if (!valor) return ''
+  return valor.replace(/[^a-zA-Z0-9]/g, '').toUpperCase().slice(0, 10)
+}
+
+function esDocumentoValido(doc) {
+  if (!doc) return false
+  return /^[A-Z0-9]{8,10}$/.test(doc.trim())
+}
+
+// Calcular fecha máxima permitida para tener al menos 18 años hoy
+const calcularFechaMax18 = () => {
+  const d = new Date()
+  d.setFullYear(d.getFullYear() - 18)
+  return d.toISOString().split('T')[0]
+}
+
 const DOCUMENTOS = [
-  {
-    clave: 'cedula',
-    titulo: 'Cédula de Identidad',
-    ayuda: 'Ambos lados, en un solo archivo PDF o imagen.',
-  },
-  {
-    clave: 'antecedentes',
-    titulo: 'Certificado de Antecedentes',
-    ayuda: 'Documento vigente emitido por el Registro Civil.',
-  },
-  {
-    clave: 'salud',
-    titulo: 'Examen de Salud',
-    ayuda: 'Certificado médico que acredite aptitud física.',
-  },
+  { clave: 'cedula', titulo: 'Cédula de Identidad', ayuda: 'Ambos lados, en un solo archivo PDF o imagen.' },
+  { clave: 'antecedentes', titulo: 'Certificado de Antecedentes', ayuda: 'Documento vigente emitido por el Registro Civil.' },
+  { clave: 'salud', titulo: 'Examen de Salud', ayuda: 'Certificado médico que acredite aptitud física.' },
 ]
 
 const vacio = {
   nombre: '',
   rut: '',
+  numero_documento: '',
+  fecha_nacimiento: '',
   email: '',
   telefono: '',
   motivacion: '',
 }
 
-// Genera un código de postulación único (HU-04)
-function generarCodigo() {
-  const t = Date.now().toString(36).toUpperCase().slice(-4)
-  const r = Math.random().toString(36).toUpperCase().slice(2, 5)
-  return `POST-2026-${t}${r}`
-}
-
 export default function Postular() {
   const [datos, setDatos] = useState(vacio)
-  const [archivos, setArchivos] = useState({}) // { cedula: File, antecedentes: File, salud: File }
+  const [archivos, setArchivos] = useState({})
   const [errores, setErrores] = useState({})
-  const [codigo, setCodigo] = useState(null) // controla el modal de éxito
+  const [codigo, setCodigo] = useState(null)
+  const [enviando, setEnviando] = useState(false)
   const inputs = useRef({})
   const navigate = useNavigate()
 
   const cambiar = (e) => {
-    setDatos({ ...datos, [e.target.name]: e.target.value })
+    let valor = e.target.value
+    
+    if (e.target.name === 'rut') {
+      valor = formatearRutConGuion(valor)
+    }
+    
+    if (e.target.name === 'telefono') {
+      valor = formatearTelefono(valor)
+    }
+
+    if (e.target.name === 'numero_documento') {
+      valor = limpiarNumeroDocumento(valor)
+    }
+
+    setDatos({ ...datos, [e.target.name]: valor })
     setErrores({ ...errores, [e.target.name]: undefined })
   }
 
@@ -73,31 +90,103 @@ export default function Postular() {
   const validar = () => {
     const err = {}
     if (!datos.nombre.trim()) err.nombre = 'Ingresa tu nombre completo.'
-    if (!datos.rut.trim()) err.rut = 'Ingresa tu RUT.'
-    if (!datos.email.trim()) err.email = 'Ingresa tu correo.'
-    else if (!REGEX_EMAIL.test(datos.email))
+    
+    if (!datos.rut.trim()) {
+      err.rut = 'Ingresa tu RUT.'
+    } else if (datos.rut.replace(/\D/g, '').length < 8) {
+      err.rut = 'RUT incompleto.'
+    }
+
+    if (!datos.numero_documento.trim()) {
+      err.numero_documento = 'Ingresa el número de documento de tu cédula.'
+    } else if (!esDocumentoValido(datos.numero_documento)) {
+      err.numero_documento = 'Debe tener entre 8 y 10 caracteres alfanuméricos (ej: A123456789).'
+    }
+
+    if (!datos.fecha_nacimiento) {
+      err.fecha_nacimiento = 'Ingresa tu fecha de nacimiento.'
+    } else {
+      const fechaNac = new Date(datos.fecha_nacimiento)
+      const hoy = new Date()
+      let edad = hoy.getFullYear() - fechaNac.getFullYear()
+      const mes = hoy.getMonth() - fechaNac.getMonth()
+      if (mes < 0 || (mes === 0 && hoy.getDate() < fechaNac.getDate())) {
+        edad--
+      }
+      if (edad < 18) {
+        err.fecha_nacimiento = 'Debes tener al menos 18 años cumplidos para postular.'
+      }
+    }
+
+    if (!datos.email.trim()) {
+      err.email = 'Ingresa tu correo.'
+    } else if (!REGEX_EMAIL.test(datos.email)) {
       err.email = 'El formato del correo no es válido.'
-    if (!datos.telefono.trim()) err.telefono = 'Ingresa un teléfono de contacto.'
-    if (!datos.motivacion.trim())
+    }
+
+    if (!datos.telefono.trim()) {
+      err.telefono = 'Ingresa un teléfono de contacto.'
+    } else if (datos.telefono.replace(/\D/g, '').length < 11) {
+      err.telefono = 'Teléfono incompleto (+56 9 XXXX XXXX).'
+    }
+
+    if (!datos.motivacion.trim()) {
       err.motivacion = 'Cuéntanos por qué quieres postular.'
-    // Cada documento es obligatorio
+    }
+
     DOCUMENTOS.forEach((d) => {
       if (!archivos[d.clave]) err[d.clave] = 'Este documento es obligatorio.'
     })
+
     return err
   }
 
-  const enviar = (e) => {
+  const enviar = async (e) => {
     e.preventDefault()
     const err = validar()
     setErrores(err)
     if (Object.keys(err).length > 0) {
-      // Lleva la vista al primer error
       window.scrollTo({ top: 0, behavior: 'smooth' })
       return
     }
-    // En producción: POST con FormData (datos + 3 archivos) a la API.
-    setCodigo(generarCodigo())
+
+    setEnviando(true)
+
+    try {
+      const payload = {
+        rut: datos.rut,
+        nombre_completo: datos.nombre,
+        correo: datos.email,
+        telefono: datos.telefono,
+        numero_documento: datos.numero_documento,
+        fecha_nacimiento: datos.fecha_nacimiento,
+        motivacion: datos.motivacion,
+        doc_cedula: archivos.cedula?.name || 'cedula_adjunta.pdf',
+        doc_antecedentes: archivos.antecedentes?.name || 'antecedentes_adjuntos.pdf',
+        doc_salud: archivos.salud?.name || 'salud_adjunta.pdf'
+      }
+
+      const res = await fetch(`${apiUrl}/api/Administracion/Postulaciones/crear/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      })
+
+      const data = await res.json()
+      if (!res.ok) {
+        setErrores({ rut: data.error || 'Ocurrió un error al procesar la solicitud.' })
+        setEnviando(false)
+        window.scrollTo({ top: 0, behavior: 'smooth' })
+        return
+      }
+
+      setCodigo(data.codigo)
+      setEnviando(false)
+    } catch (error) {
+      console.error(error)
+      setErrores({ rut: 'No se pudo conectar con el servidor.' })
+      setEnviando(false)
+    }
   }
 
   const nuevaPostulacion = () => {
@@ -114,10 +203,7 @@ export default function Postular() {
         <div className="contenedor">
           <span className="eyebrow">Únete a la compañía</span>
           <h1>Postulación de voluntarios</h1>
-          <p>
-            Da el primer paso para servir a la comunidad de Calama. Envía tu
-            solicitud y documentos de forma 100% digital.
-          </p>
+          <p>Da el primer paso para servir a la comunidad de Calama. Envía tu solicitud y documentos de forma digital.</p>
         </div>
       </header>
 
@@ -125,11 +211,7 @@ export default function Postular() {
         <div className="contenedor form-wrap">
           <div className="form-info">
             <h2>Antes de postular</h2>
-            <p>
-              Ten a mano los tres documentos requeridos en formato PDF, JPG o
-              PNG (máximo {MAX_MB} MB cada uno). Al finalizar recibirás la
-              confirmación de tu postulación.
-            </p>
+            <p>Ten a mano los tres documentos requeridos en formato PDF, JPG o PNG (máximo {MAX_MB} MB cada uno).</p>
             <div className="form-info__lista">
               {[
                 ['Ser mayor de 18 años', 'Requisito para el voluntariado.'],
@@ -151,9 +233,7 @@ export default function Postular() {
             <h3 className="form-bloque-titulo">Datos personales</h3>
 
             <div className="campo">
-              <label htmlFor="nombre">
-                Nombre completo <span className="req">*</span>
-              </label>
+              <label htmlFor="nombre">Nombre completo <span className="req">*</span></label>
               <input
                 id="nombre"
                 name="nombre"
@@ -162,50 +242,69 @@ export default function Postular() {
                 placeholder="Nombre y apellidos"
                 className={errores.nombre ? 'invalido' : ''}
               />
-              {errores.nombre && (
-                <span className="campo__error">{errores.nombre}</span>
-              )}
+              {errores.nombre && <span className="campo__error">{errores.nombre}</span>}
             </div>
 
             <div className="campo campo--fila">
               <div>
-                <label htmlFor="rut">
-                  RUT <span className="req">*</span>
-                </label>
+                <label htmlFor="rut">RUT <span className="req">*</span></label>
                 <input
                   id="rut"
                   name="rut"
                   value={datos.rut}
                   onChange={cambiar}
-                  placeholder="12.345.678-9"
+                  placeholder="12345678-9"
+                  maxLength={10}
                   className={errores.rut ? 'invalido' : ''}
                 />
-                {errores.rut && (
-                  <span className="campo__error">{errores.rut}</span>
-                )}
+                {errores.rut && <span className="campo__error">{errores.rut}</span>}
               </div>
               <div>
-                <label htmlFor="telefono">
-                  Teléfono <span className="req">*</span>
-                </label>
+                <label htmlFor="numero_documento">N° de Documento <span className="req">*</span></label>
+                <input
+                  id="numero_documento"
+                  name="numero_documento"
+                  value={datos.numero_documento}
+                  onChange={cambiar}
+                  placeholder="Ej: A123456789"
+                  maxLength={10}
+                  className={errores.numero_documento ? 'invalido' : ''}
+                />
+                {errores.numero_documento && <span className="campo__error">{errores.numero_documento}</span>}
+              </div>
+            </div>
+
+            <div className="campo campo--fila">
+              <div>
+                <label htmlFor="fecha_nacimiento">Fecha de nacimiento <span className="req">*</span></label>
+                <input
+                  id="fecha_nacimiento"
+                  name="fecha_nacimiento"
+                  type="date"
+                  max={calcularFechaMax18()}
+                  value={datos.fecha_nacimiento}
+                  onChange={cambiar}
+                  className={errores.fecha_nacimiento ? 'invalido' : ''}
+                />
+                {errores.fecha_nacimiento && <span className="campo__error">{errores.fecha_nacimiento}</span>}
+              </div>
+              <div>
+                <label htmlFor="telefono">Teléfono <span className="req">*</span></label>
                 <input
                   id="telefono"
                   name="telefono"
                   value={datos.telefono}
                   onChange={cambiar}
-                  placeholder="+56 9 ..."
+                  placeholder="+56 9 1234 5678"
+                  maxLength={17}
                   className={errores.telefono ? 'invalido' : ''}
                 />
-                {errores.telefono && (
-                  <span className="campo__error">{errores.telefono}</span>
-                )}
+                {errores.telefono && <span className="campo__error">{errores.telefono}</span>}
               </div>
             </div>
 
             <div className="campo">
-              <label htmlFor="email">
-                Correo electrónico <span className="req">*</span>
-              </label>
+              <label htmlFor="email">Correo electrónico <span className="req">*</span></label>
               <input
                 id="email"
                 name="email"
@@ -215,15 +314,11 @@ export default function Postular() {
                 placeholder="tucorreo@ejemplo.cl"
                 className={errores.email ? 'invalido' : ''}
               />
-              {errores.email && (
-                <span className="campo__error">{errores.email}</span>
-              )}
+              {errores.email && <span className="campo__error">{errores.email}</span>}
             </div>
 
             <div className="campo">
-              <label htmlFor="motivacion">
-                Motivación <span className="req">*</span>
-              </label>
+              <label htmlFor="motivacion">Motivación <span className="req">*</span></label>
               <textarea
                 id="motivacion"
                 name="motivacion"
@@ -232,34 +327,24 @@ export default function Postular() {
                 placeholder="¿Por qué quieres ser voluntario de la 3ra Compañía?"
                 className={errores.motivacion ? 'invalido' : ''}
               />
-              {errores.motivacion && (
-                <span className="campo__error">{errores.motivacion}</span>
-              )}
+              {errores.motivacion && <span className="campo__error">{errores.motivacion}</span>}
             </div>
 
             <h3 className="form-bloque-titulo">Documentos requeridos</h3>
 
             {DOCUMENTOS.map((d) => (
               <div className="campo" key={d.clave}>
-                <label>
-                  {d.titulo} <span className="req">*</span>
-                </label>
+                <label>{d.titulo} <span className="req">*</span></label>
                 <div
-                  className={`dropzone ${archivos[d.clave] ? 'dropzone--ok' : ''} ${
-                    errores[d.clave] ? 'dropzone--error' : ''
-                  }`}
+                  className={`dropzone ${archivos[d.clave] ? 'dropzone--ok' : ''} ${errores[d.clave] ? 'dropzone--error' : ''}`}
                   onClick={() => inputs.current[d.clave]?.click()}
                   role="button"
                   tabIndex={0}
-                  onKeyDown={(e) =>
-                    e.key === 'Enter' && inputs.current[d.clave]?.click()
-                  }
+                  onKeyDown={(e) => e.key === 'Enter' && inputs.current[d.clave]?.click()}
                 >
                   <IconoArchivo width={26} />
                   <p className="dropzone__titulo">
-                    {archivos[d.clave]
-                      ? 'Cambiar archivo'
-                      : 'Haz clic para adjuntar'}
+                    {archivos[d.clave] ? 'Cambiar archivo' : 'Haz clic para adjuntar'}
                   </p>
                   <span className="dropzone__ayuda">{d.ayuda}</span>
                   <input
@@ -274,46 +359,37 @@ export default function Postular() {
                     </span>
                   )}
                 </div>
-                {errores[d.clave] && (
-                  <span className="campo__error">{errores[d.clave]}</span>
-                )}
+                {errores[d.clave] && <span className="campo__error">{errores[d.clave]}</span>}
               </div>
             ))}
 
             <button
               type="submit"
               className="btn btn-primario"
-              style={{ width: '100%', marginTop: 8 }}
+              style={{ width: '100%', marginTop: 8, opacity: enviando ? 0.7 : 1 }}
+              disabled={enviando}
             >
-              Enviar postulación
+              {enviando ? 'Enviando postulación...' : 'Enviar postulación'}
             </button>
           </form>
         </div>
       </section>
 
-      {/* ---------- MODAL DE CONFIRMACIÓN ---------- */}
       {codigo && (
         <div className="modal-fondo" role="dialog" aria-modal="true">
           <div className="modal">
-            <span className="modal__icono">
-              <IconoCheck width={32} />
-            </span>
+            <span className="modal__icono"><IconoCheck width={32} /></span>
             <h2 className="modal__titulo">Postulación enviada</h2>
             <p className="modal__texto">
-              Gracias por su postulación. Nos pondremos en contacto con usted por
-              medio de WhatsApp una vez sus documentos sean revisados y aprobados.
+              Gracias por su postulación. El Capitán revisará los antecedentes y se pondrá en contacto con usted por WhatsApp una vez aprobados sus documentos.
             </p>
             <div className="modal__codigo">
               <span>Código de postulación</span>
               <strong>{codigo}</strong>
             </div>
             <div className="modal__acciones">
-              <button className="btn btn-fantasma" onClick={() => navigate('/')}>
-                Volver al inicio
-              </button>
-              <button className="btn btn-primario" onClick={nuevaPostulacion}>
-                Realizar nueva postulación
-              </button>
+              <button className="btn btn-fantasma" onClick={() => navigate('/')}>Volver al inicio</button>
+              <button className="btn btn-primario" onClick={nuevaPostulacion}>Realizar nueva postulación</button>
             </div>
           </div>
         </div>

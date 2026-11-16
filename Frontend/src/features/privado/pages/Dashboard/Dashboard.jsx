@@ -1,42 +1,45 @@
 import { useState, useEffect } from 'react'
 import { useSesion } from '../../context/SesionContext' 
-import { resumenPanel, comunicados, planillasTurno } from '../../../../data/personal'
+import { comunicados, planillasTurno } from '../../../../data/personal'
 import { IconoGrupo, IconoCamion, IconoCalendario, IconoBandeja } from '../../../../components/ui/Icono'
 import EmergenciasResumen from '../../../../components/ui/EmergenciasResumen'
 import '../../estilos-panel.css'
 
 export default function Dashboard() {
-  const { nombreCompleto, rango, nivel, tipo } = useSesion()
+  const { rut, nombreCompleto, rango, nivel, tipo } = useSesion()
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
-  // Estados para los contadores reales
+  // Estados para contadores reales desde Supabase/Django
   const [totalBomberosActivos, setTotalBomberosActivos] = useState(0)
   const [unidadesDisponibles, setUnidadesDisponibles] = useState(0)
+  const [totalPostulacionesPendientes, setTotalPostulacionesPendientes] = useState(0)
 
-  // Consulta al backend en tiempo real
+  // Consulta en paralelo al backend en tiempo real
   useEffect(() => {
     const cargarDatos = async () => {
       try {
-        const [resBomberos, resUnidades] = await Promise.allSettled([
+        const peticiones = [
           fetch(`${API_URL}/api/Administracion/Personal/listar/`),
           fetch(`${API_URL}/api/Operacion/MaterialMayor/listar/`)
-        ])
+        ]
+
+        // Solo consulta postulaciones si el usuario tiene sesión iniciada con su RUT
+        if (rut) {
+          peticiones.push(fetch(`${API_URL}/api/Administracion/Postulaciones/listar/?rut=${rut}`))
+        }
+
+        const [resBomberos, resUnidades, resPostulaciones] = await Promise.allSettled(peticiones)
 
         // 1. Contar solo bomberos activos
         if (resBomberos.status === 'fulfilled' && resBomberos.value.ok) {
           const dataBomberos = await resBomberos.value.json()
-
-          // Filtro estricto que descarta false, 'inactivo', 'baja' y null/undefined
           const activos = dataBomberos.filter((b) => {
             if (b.estado === false) return false
             if (b.estado === true) return true
             const est = String(b.estado || '').toLowerCase().trim()
             return est === 'activo' || est === 'true'
           }).length
-
           setTotalBomberosActivos(activos)
-        } else {
-          console.warn('Fallo la carga de personal:', resBomberos)
         }
 
         // 2. Contar unidades disponibles
@@ -47,19 +50,28 @@ export default function Dashboard() {
           ).length
           setUnidadesDisponibles(disponibles)
         }
+
+        // 3. Contar postulaciones pendientes en tiempo real
+        if (resPostulaciones && resPostulaciones.status === 'fulfilled' && resPostulaciones.value.ok) {
+          const dataPostulaciones = await resPostulaciones.value.json()
+          const pendientes = dataPostulaciones.filter(
+            (p) => String(p.estado || '').toLowerCase().trim() === 'pendiente'
+          ).length
+          setTotalPostulacionesPendientes(pendientes)
+        }
       } catch (error) {
         console.error("Error al cargar los datos del dashboard:", error)
       }
     }
 
     cargarDatos()
-  }, [API_URL])
+  }, [API_URL, rut])
 
   const stats = [
     { valor: totalBomberosActivos, label: 'Bomberos activos', clase: 'stat-card--verde', icono: IconoGrupo },
     { valor: unidadesDisponibles, label: 'Unidades disponibles', clase: 'stat-card--claro', icono: IconoCamion },
-    { valor: resumenPanel.turnosAbiertos, label: 'Turnos abiertos', clase: 'stat-card--ambar', icono: IconoCalendario },
-    { valor: resumenPanel.postulacionesPendientes, label: 'Postulaciones pendientes', clase: 'stat-card--rojo', icono: IconoBandeja },
+    { valor: 0, label: 'Turnos abiertos', clase: 'stat-card--ambar', icono: IconoCalendario },
+    { valor: totalPostulacionesPendientes, label: 'Postulaciones pendientes', clase: 'stat-card--rojo', icono: IconoBandeja },
   ]
 
   const primerNombre = nombreCompleto ? nombreCompleto.split(' ')[0] : 'Bombero'

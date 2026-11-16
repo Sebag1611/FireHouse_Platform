@@ -3,14 +3,15 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework import status
 from django.contrib.auth.hashers import make_password, check_password
-from django.db import transaction
+from django.db import transaction, connection
 from datetime import datetime
+import uuid
+import random
 
 # Importaciones propias
 from Administracion.models import *
 from Administracion.serializers import *
 from Operacion.models import *
-import random
 
 # 2. CONSTANTES Y CONFIGURACIONES
 ROLES_AUTORIZADOS_NOTICIAS = [
@@ -28,9 +29,7 @@ ROLES_AUTORIZADOS_NOTICIAS = [
 ]
 
 # VALIDAR RUT CHILENO
-
 def validar_rut(rut):
-
     if not rut:
         return False
 
@@ -45,151 +44,112 @@ def validar_rut(rut):
     if not cuerpo.isdigit():
         return False
 
-
     suma = 0
     multiplicador = 2
 
     for numero in reversed(cuerpo):
-
         suma += int(numero) * multiplicador
-
         multiplicador += 1
-
         if multiplicador > 7:
             multiplicador = 2
-
 
     resto = suma % 11
     resultado = 11 - resto
 
-
     if resultado == 11:
         dv_calculado = "0"
-
     elif resultado == 10:
         dv_calculado = "K"
-
     else:
         dv_calculado = str(resultado)
-
 
     return dv == dv_calculado
 
 # FORMATEAR RUT PARA GUARDAR EN BD
 # Formato: 12345678-5
-
 def formatear_rut(rut):
-
     rut = rut.replace(".", "").replace("-", "").upper()
-
     cuerpo = rut[:-1]
     dv = rut[-1]
-
     return f"{cuerpo}-{dv}"
 
-# VERIFICAR PERMISOS DE CREACION
-# Solo Capitan o Director
-
+# VERIFICAR PERMISOS DE GESTIÓN (Solo Capitán o Director)
 def tiene_permiso_administrativo(rut):
-
+    if not rut:
+        return False
     try:
+        rut_formateado = formatear_rut(rut)
+        persona = Persona.objects.filter(rut=rut_formateado).first() or Persona.objects.filter(rut=rut).first()
+        if not persona:
+            return False
 
-        persona = Persona.objects.get(rut=rut)
+        bombero = Bombero.objects.filter(rut=persona).first()
+        if not bombero:
+            return False
 
-        bombero = Bombero.objects.get(rut=persona)
-
-        rango = bombero.rango.lower()
-
-
-        if rango in ["capitan", "director"]:
-            return True
-
-
+        rango = bombero.rango.lower().strip()
+        return rango in ["capitan", "capitán", "director", "directora"]
+    except Exception:
         return False
 
-
-    except (Persona.DoesNotExist, Bombero.DoesNotExist):
-
-        return False
-
-# CREAR ASPIRANTE
-
-
+# CREAR ASPIRANTE MANUAL
 @api_view(['POST'])
 def crear_aspirante(request):
-
     rut_creador = request.data.get('rut_creador')
 
     if not tiene_permiso_administrativo(rut_creador):
-
         return Response(
-            {
-                "error": "No tiene permisos para crear aspirantes"
-            },
+            {"error": "No tiene permisos para crear aspirantes"},
             status=status.HTTP_403_FORBIDDEN
         )
 
     rut = request.data.get('rut')
 
-
     if not validar_rut(rut):
-
         return Response(
-            {
-                "error": "El RUT ingresado no es válido"
-            },
+            {"error": "El RUT ingresado no es válido"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
     rut = formatear_rut(rut)
 
-
     if Persona.objects.filter(rut=rut).exists():
-
         return Response(
-            {
-                "error": "El RUT ya está registrado"
-            },
+            {"error": "El RUT ya está registrado"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    persona = Persona.objects.create(
+    try:
+        with transaction.atomic():
+            persona = Persona.objects.create(
+                rut=rut,
+                nombres=request.data.get('nombres'),
+                apellidos=request.data.get('apellidos'),
+                telefono=request.data.get('telefono'),
+                correo=request.data.get('correo'),
+                contraseña=make_password(request.data.get('contraseña') or rut),
+                direccion=request.data.get('direccion') or 'Calama'
+            )
 
-        rut=rut,
-        nombres=request.data.get('nombres'),
-        apellidos=request.data.get('apellidos'),
-        telefono=request.data.get('telefono'),
-        correo=request.data.get('correo'),
+            Aspirante.objects.create(
+                rut=persona,
+                fecha_ingreso=request.data.get('fecha_ingreso') or datetime.now().date(),
+                estado=True
+            )
 
-        contraseña=make_password(
-            request.data.get('contraseña')
-        ),
-
-        direccion=request.data.get('direccion')
-    )
-
-    Aspirante.objects.create(
-
-        rut=persona,
-        fecha_ingreso=request.data.get('fecha_ingreso')
-
-    )
-
-    return Response(
-
-        {
-            "mensaje": "Aspirante creado correctamente",
-            "rut": persona.rut,
-            "nombre": persona.nombres,
-            "apellido": persona.apellidos
-        },
-
-        status=status.HTTP_201_CREATED
-    )
-
+        return Response(
+            {
+                "mensaje": "Aspirante creado correctamente",
+                "rut": persona.rut,
+                "nombre": persona.nombres,
+                "apellido": persona.apellidos
+            },
+            status=status.HTTP_201_CREATED
+        )
+    except Exception as e:
+        return Response({"error": f"Error al crear aspirante: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # CREAR BOMBERO
-
 @api_view(['POST'])
 def crear_bombero(request):
     rut_creador = request.data.get('rut_creador')
@@ -217,7 +177,6 @@ def crear_bombero(request):
         )
 
     try:
-        # transaction.atomic() asegura que se guarden ambas tablas o ninguna
         with transaction.atomic():
             persona = Persona.objects.create(
                 rut=rut,
@@ -225,15 +184,15 @@ def crear_bombero(request):
                 apellidos=request.data.get('apellidos'),
                 telefono=request.data.get('telefono'),
                 correo=request.data.get('correo'),
-                contraseña=make_password(request.data.get('contraseña')),
-                direccion=request.data.get('direccion')
+                contraseña=make_password(request.data.get('contraseña') or rut),
+                direccion=request.data.get('direccion') or 'Calama'
             )
 
             Bombero.objects.create(
                 rut=persona,
-                fecha_ingreso=request.data.get('fecha_ingreso'),
-                rango=request.data.get('rango'),
-                nivel=request.data.get('nivel'),
+                fecha_ingreso=request.data.get('fecha_ingreso') or datetime.now().date(),
+                rango=request.data.get('rango') or 'Bombero',
+                nivel=request.data.get('nivel') or 'Nivel 1',
                 estado=True
             )
             
@@ -255,107 +214,40 @@ def crear_bombero(request):
         status=status.HTTP_201_CREATED
     )
 
-# ==========================================================
 # CAMBIAR RANGO DE BOMBERO
-# Permite modificar el rango de un bombero.
-# Solo Director o Capitán tienen permisos para realizar
-# esta acción.
-# ==========================================================
-
 @api_view(['PUT'])
 def cambiar_rango_bombero(request):
-
     rut_solicitante = request.data.get('rut_solicitante')
     rut_bombero = request.data.get('rut_bombero')
     nuevo_rango = request.data.get('nuevo_rango')
 
-
-    # Validar datos obligatorios
-
     if not rut_solicitante or not rut_bombero or not nuevo_rango:
-
         return Response(
-            {
-                "error": "Debe proporcionar todos los datos"
-            },
+            {"error": "Debe proporcionar todos los datos"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-
-    # Validar RUT del solicitante
-
-    if not validar_rut(rut_solicitante):
-
+    if not validar_rut(rut_solicitante) or not validar_rut(rut_bombero):
         return Response(
-            {
-                "error": "RUT del solicitante inválido"
-            },
+            {"error": "Uno de los RUT ingresados no es válido"},
             status=status.HTTP_400_BAD_REQUEST
         )
-
-
-    # Validar RUT del bombero objetivo
-
-    if not validar_rut(rut_bombero):
-
-        return Response(
-            {
-                "error": "RUT del bombero inválido"
-            },
-            status=status.HTTP_400_BAD_REQUEST
-        )
-
 
     try:
+        persona_solicitante = Persona.objects.get(rut=formatear_rut(rut_solicitante))
+        bombero_solicitante = Bombero.objects.get(rut=persona_solicitante)
 
-        # Buscar quien realiza la acción
-
-        persona_solicitante = Persona.objects.get(
-            rut=rut_solicitante
-        )
-
-
-        # Verificar que sea bombero
-
-        bombero_solicitante = Bombero.objects.get(
-            rut=persona_solicitante
-        )
-
-
-        # Verificar permisos
-
-        if bombero_solicitante.rango.lower() not in [
-            "director",
-            "capitan",
-            "capitán"
-        ]:
-
+        if bombero_solicitante.rango.lower() not in ["director", "directora", "capitan", "capitán"]:
             return Response(
-                {
-                    "error": "No tiene permisos para cambiar rangos"
-                },
+                {"error": "No tiene permisos para cambiar rangos"},
                 status=status.HTTP_403_FORBIDDEN
             )
 
-
-        # Buscar bombero al que se le cambiará el rango
-
-        persona_bombero = Persona.objects.get(
-            rut=rut_bombero
-        )
-
-
-        bombero = Bombero.objects.get(
-            rut=persona_bombero
-        )
-
-
-        # Actualizar rango
+        persona_bombero = Persona.objects.get(rut=formatear_rut(rut_bombero))
+        bombero = Bombero.objects.get(rut=persona_bombero)
 
         bombero.rango = nuevo_rango
         bombero.save()
-
-
 
         return Response(
             {
@@ -366,107 +258,175 @@ def cambiar_rango_bombero(request):
             status=status.HTTP_200_OK
         )
 
-
     except Persona.DoesNotExist:
-
-        return Response(
-            {
-                "error": "Persona no encontrada"
-            },
-            status=status.HTTP_404_NOT_FOUND
-        )
-
-
+        return Response({"error": "Persona no encontrada"}, status=status.HTTP_404_NOT_FOUND)
     except Bombero.DoesNotExist:
+        return Response({"error": "El usuario no es un bombero"}, status=status.HTTP_404_NOT_FOUND)
 
-        return Response(
-            {
-                "error": "El usuario no es un bombero"
-            },
-            status=status.HTTP_404_NOT_FOUND
-        )
-
+# EDITAR BOMBERO OFICIAL (Firma protegida contra variaciones de argumento)
 @api_view(['PUT'])
-def editar_bombero(request, rut_bombero):
+def editar_bombero(request, rut_bombero=None, **kwargs):
+    rut_objetivo = rut_bombero or kwargs.get('rut') or request.data.get('rut')
+    if not rut_objetivo:
+        return Response({"error": "No se proporcionó el RUT."}, status=status.HTTP_400_BAD_REQUEST)
+
+    rut_objetivo = formatear_rut(rut_objetivo)
+
     try:
-        if not validar_rut(rut_bombero):
-            return Response(
-                {"error": "RUT del bombero inválido"},
-                status=status.HTTP_400_BAD_REQUEST
-            )
+        try:
+            persona = Persona.objects.get(rut=rut_objetivo)
+        except Persona.DoesNotExist:
+            return Response({"error": "Persona no encontrada."}, status=status.HTTP_404_NOT_FOUND)
 
-        rut_normalizado = formatear_rut(rut_bombero)
-
-        # Buscamos la persona por el RUT normalizado o como haya llegado
-        persona = Persona.objects.filter(rut__in=[rut_normalizado, rut_bombero]).first()
-        if not persona:
-            return Response(
-                {"error": f"Persona con RUT {rut_bombero} no encontrada"},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        bombero = Bombero.objects.filter(rut=persona).first()
-        if not bombero:
-            return Response(
-                {"error": "El usuario no es un bombero"},
-                status=status.HTTP_404_NOT_FOUND
-            )
-
-        data = request.data
-
-        # 1. Campos de Persona
-        if 'telefono' in data:
-            persona.telefono = data.get('telefono')
-        if 'correo' in data:
-            persona.correo = data.get('correo')
-        if 'direccion' in data:
-            persona.direccion = data.get('direccion')
+        # Actualizar datos personales
+        if 'telefono' in request.data:
+            persona.telefono = request.data['telefono']
+        if 'correo' in request.data:
+            persona.correo = request.data['correo']
+        if 'direccion' in request.data:
+            persona.direccion = request.data['direccion']
         persona.save()
 
-        # 2. Campos de Bombero
-        if 'nivel' in data and data.get('nivel'):
-            bombero.nivel = data.get('nivel')
+        # Actualizar datos operativos
+        bombero = Bombero.objects.filter(rut=persona).first()
+        if not bombero:
+            return Response({"error": "El integrante aún es Aspirante. Debe ser ascendido a Bombero para editar su nivel operativo."}, status=status.HTTP_400_BAD_REQUEST)
 
-        # Manejo de estado Booleano (True = activo, False = inactivo/baja)
-        if 'estado' in data:
-            val_estado = data.get('estado')
-            if isinstance(val_estado, bool):
-                bombero.estado = val_estado
-            elif isinstance(val_estado, str):
-                bombero.estado = val_estado.lower().strip() in ['true', 'activo', '1']
+        if 'nivel' in request.data and request.data['nivel']:
+            bombero.nivel = request.data['nivel']
+        if 'rango' in request.data and request.data['rango']:
+            bombero.rango = request.data['rango']
+        if 'estado' in request.data:
+            estado_raw = request.data['estado']
+            bombero.estado = estado_raw if isinstance(estado_raw, bool) else str(estado_raw).lower() in ['activo', 'true']
 
-        if 'ingreso' in data:
-            fecha_str = data.get('ingreso')
-            if fecha_str:
-                try:
-                    bombero.fecha_ingreso = datetime.strptime(fecha_str, "%Y-%m-%d").date()
-                except ValueError:
-                    bombero.fecha_ingreso = fecha_str
-            else:
-                bombero.fecha_ingreso = None
-
+        fecha_ingreso = request.data.get('ingreso') or request.data.get('fecha_ingreso')
+        if fecha_ingreso:
+            bombero.fecha_ingreso = fecha_ingreso
         bombero.save()
 
-        return Response(
-            {
-                "mensaje": "Bombero actualizado correctamente",
-                "rut": persona.rut,
-                "telefono": persona.telefono,
-                "correo": persona.correo,
-                "direccion": persona.direccion,
-                "nivel": bombero.nivel,
-                "estado": "activo" if bombero.estado else "inactivo",
-                "rango": bombero.rango,
-                "fecha_ingreso": str(bombero.fecha_ingreso) if bombero.fecha_ingreso else ""
-            },
-            status=status.HTTP_200_OK
-        )
+        return Response({
+            "mensaje": "Bombero actualizado correctamente.",
+            "rut": persona.rut,
+            "rango": bombero.rango,
+            "nivel": bombero.nivel,
+            "estado": "activo" if bombero.estado else "inactivo",
+            "telefono": persona.telefono,
+            "correo": persona.correo,
+            "direccion": persona.direccion,
+            "fecha_ingreso": str(bombero.fecha_ingreso) if bombero.fecha_ingreso else ""
+        }, status=status.HTTP_200_OK)
 
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
-# ==========================================================
+
+#eliminar bombero
+@api_view(['DELETE'])
+def eliminar_bombero(request, rut_bombero=None, **kwargs):
+    rut_objetivo = rut_bombero or kwargs.get('rut') or request.data.get('rut')
+    if not rut_objetivo:
+        return Response({"error": "RUT no proporcionado."}, status=status.HTTP_400_BAD_REQUEST)
+
+    rut_objetivo = formatear_rut(rut_objetivo)
+
+    try:
+        persona = Persona.objects.get(rut=rut_objetivo)
+    except Persona.DoesNotExist:
+        return Response({"error": "Persona no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+    bombero = Bombero.objects.filter(rut=persona).first()
+    if not bombero:
+        return Response({"error": "El integrante no se encuentra registrado como Bombero."}, status=status.HTTP_400_BAD_REQUEST)
+
+    def ejecutar_limpieza_segura(sql, params):
+        """Ejecuta una consulta en un savepoint independiente para no abortar la transacción principal"""
+        try:
+            with transaction.atomic():
+                with connection.cursor() as cur:
+                    cur.execute(sql, params)
+        except Exception:
+            pass
+
+    try:
+        # 1. Limpiar historial en Operacion_tripulacion
+        ejecutar_limpieza_segura('DELETE FROM "Operacion_tripulacion" WHERE "RUT" = %s', [persona.rut])
+        ejecutar_limpieza_segura('DELETE FROM "Operacion_tripulacion" WHERE "bombero_id" = %s', [persona.rut])
+
+        # 2. Limpiar documentos personales asociados
+        ejecutar_limpieza_segura('DELETE FROM "Administracion_documento" WHERE "RUT" = %s', [persona.rut])
+        ejecutar_limpieza_segura('DELETE FROM "Administracion_documento" WHERE "persona_id" = %s', [persona.rut])
+
+        # 3. Limpiar equipos asignados
+        ejecutar_limpieza_segura('DELETE FROM "Administracion_equipo_asignado" WHERE "RUT" = %s', [persona.rut])
+
+        # 4. Limpiar tokens/códigos de recuperación de contraseña
+        ejecutar_limpieza_segura('DELETE FROM "Administracion_recuperacioncontrasena" WHERE "persona_id" = %s', [persona.rut])
+        ejecutar_limpieza_segura('DELETE FROM "Administracion_recuperacioncontraseña" WHERE "persona_id" = %s', [persona.rut])
+
+        # 5. Desvincular noticias que haya redactado (o eliminarlas si no admite null)
+        ejecutar_limpieza_segura('UPDATE "Administracion_noticias" SET "bombero_id" = NULL WHERE "bombero_id" = %s', [persona.rut])
+
+        # 6. Transacción final para remover de Bombero, Aspirante y Persona
+        with transaction.atomic():
+            with connection.cursor() as cursor:
+                cursor.execute('DELETE FROM "Administracion_bombero" WHERE "RUT" = %s', [persona.rut])
+                cursor.execute('DELETE FROM "Administracion_aspirante" WHERE "RUT" = %s', [persona.rut])
+                cursor.execute('DELETE FROM "Administracion_persona" WHERE "RUT" = %s', [persona.rut])
+
+        return Response({
+            "mensaje": f"{persona.nombres} {persona.apellidos} ha sido dado de baja y eliminado del registro.",
+            "rut": persona.rut
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+# ASCENDER ASPIRANTE A BOMBERO (Pasa de Aspirante a Bombero)
+@api_view(['POST'])
+def ascender_aspirante(request, rut_bombero=None, **kwargs):
+    rut_objetivo = rut_bombero or kwargs.get('rut') or request.data.get('rut')
+    if not rut_objetivo:
+        return Response({"error": "RUT no proporcionado."}, status=status.HTTP_400_BAD_REQUEST)
+
+    rut_objetivo = formatear_rut(rut_objetivo)
+    rango = request.data.get('rango', 'Bombero')
+    nivel = request.data.get('nivel', 'Nivel 1')
+    fecha_ingreso = request.data.get('fecha_ingreso') or datetime.now().date()
+
+    try:
+        persona = Persona.objects.get(rut=rut_objetivo)
+    except Persona.DoesNotExist:
+        return Response({"error": "Persona no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+    aspirante = Aspirante.objects.filter(rut=persona).first()
+    if not aspirante:
+        return Response({"error": "El integrante no se encuentra registrado como Aspirante."}, status=status.HTTP_400_BAD_REQUEST)
+
+    try:
+        with transaction.atomic():
+            # 1. Eliminar de la tabla Aspirante
+            aspirante.delete()
+
+            # 2. Insertar en la tabla Bombero
+            bombero = Bombero.objects.create(
+                rut=persona,
+                rango=rango,
+                nivel=nivel,
+                estado=True,
+                fecha_ingreso=fecha_ingreso
+            )
+
+        return Response({
+            "mensaje": f"{persona.nombres} {persona.apellidos} ha sido ascendido a Bombero oficial exitosamente.",
+            "rut": persona.rut,
+            "rango": bombero.rango,
+            "nivel": bombero.nivel
+        }, status=status.HTTP_200_OK)
+
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 # OBTENER PERFIL ACTUALIZADO
-# ==========================================================
 @api_view(['POST'])
 def obtener_perfil(request):
     rut = request.data.get('rut')
@@ -477,10 +437,8 @@ def obtener_perfil(request):
     rut = formatear_rut(rut)
 
     try:
-        # Busca a la persona directamente en la BD
         persona = Persona.objects.get(rut=rut)
 
-        # Revisa si es Bombero
         if Bombero.objects.filter(rut=persona).exists():
             bombero = Bombero.objects.get(rut=persona)
             return Response({
@@ -492,7 +450,6 @@ def obtener_perfil(request):
                 "tipo_usuario": "Bombero"
             }, status=status.HTTP_200_OK)
 
-        # Revisa si es Aspirante
         elif Aspirante.objects.filter(rut=persona).exists():
             return Response({
                 "rut": persona.rut,
@@ -508,61 +465,36 @@ def obtener_perfil(request):
         return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
 # INICIO DE SESIÓN
-
 @api_view(['POST'])
 def inicio_sesion(request):
-
     rut = request.data.get('rut')
     contraseña = request.data.get('contraseña')
 
-
-    # Validar datos recibidos
     if not rut or not contraseña:
-
         return Response(
-            {
-                "error": "Debe proporcionar RUT y contraseña"
-            },
+            {"error": "Debe proporcionar RUT y contraseña"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-
-    # Validar formato del RUT
     if not validar_rut(rut):
-
         return Response(
-            {
-                "error": "El RUT ingresado no es válido"
-            },
+            {"error": "El RUT ingresado no es válido"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    # Normalizar RUT para buscar en BD
     rut = formatear_rut(rut)
 
     try:
-
-        # Buscar persona
         persona = Persona.objects.get(rut=rut)
 
-        # Verificar contraseña con Argon2
-        if not check_password(
-            contraseña,
-            persona.contraseña
-        ):
-
+        if not check_password(contraseña, persona.contraseña):
             return Response(
-                {
-                    "error": "RUT o contraseña incorrectos"
-                },
+                {"error": "RUT o contraseña incorrectos"},
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
-        # Verificar si es Bombero
         if Bombero.objects.filter(rut=persona).exists():
-
             bombero = Bombero.objects.get(rut=persona)
-
             return Response(
                 {
                     "mensaje": "Inicio de sesión exitoso",
@@ -576,9 +508,7 @@ def inicio_sesion(request):
                 status=status.HTTP_200_OK
             )
 
-        # Verificar si es Aspirante
         elif Aspirante.objects.filter(rut=persona).exists():
-
             return Response(
                 {
                     "mensaje": "Inicio de sesión exitoso",
@@ -590,301 +520,152 @@ def inicio_sesion(request):
                 status=status.HTTP_200_OK
             )
 
-        # Persona sin rol
         else:
-
             return Response(
-                {
-                    "error": "La persona no tiene una cuenta habilitada"
-                },
+                {"error": "La persona no tiene una cuenta habilitada"},
                 status=status.HTTP_403_FORBIDDEN
             )
 
     except Persona.DoesNotExist:
-
         return Response(
-            {
-                "error": "RUT o contraseña incorrectos"
-            },
+            {"error": "RUT o contraseña incorrectos"},
             status=status.HTTP_401_UNAUTHORIZED
         )
 
-# ==========================================================
 # CAMBIAR CONTRASEÑA
-# ==========================================================
-
 @api_view(['PUT'])
 def cambiar_contraseña(request):
-
     rut = request.data.get('rut')
     contraseña_actual = request.data.get('contraseña_actual')
     nueva_contraseña = request.data.get('nueva_contraseña')
 
-
-    # Validar datos
     if not rut or not contraseña_actual or not nueva_contraseña:
-
         return Response(
-            {
-                "error": "Debe proporcionar RUT, contraseña actual y nueva contraseña"
-            },
+            {"error": "Debe proporcionar RUT, contraseña actual y nueva contraseña"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    # Validar RUT
     if not validar_rut(rut):
-
         return Response(
-            {
-                "error": "El RUT ingresado no es válido"
-            },
+            {"error": "El RUT ingresado no es válido"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
     rut = formatear_rut(rut)
 
     try:
-
         persona = Persona.objects.get(rut=rut)
 
-        # Verificar contraseña actual
-        if not check_password(
-            contraseña_actual,
-            persona.contraseña
-        ):
-
+        if not check_password(contraseña_actual, persona.contraseña):
             return Response(
-                {
-                    "error": "La contraseña actual es incorrecta"
-                },
+                {"error": "La contraseña actual es incorrecta"},
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
-        # Guardar nueva contraseña encriptada
-        persona.contraseña = make_password(
-            nueva_contraseña
-        )
-
+        persona.contraseña = make_password(nueva_contraseña)
         persona.save()
 
         return Response(
-            {
-                "mensaje": "Contraseña cambiada correctamente"
-            },
+            {"mensaje": "Contraseña cambiada correctamente"},
             status=status.HTTP_200_OK
         )
 
-
     except Persona.DoesNotExist:
-
-        return Response(
-            {
-                "error": "Usuario no encontrado"
-            },
-            status=status.HTTP_404_NOT_FOUND
-        )
+        return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
 # SOLICITAR RECUPERACIÓN DE CONTRASEÑA
-# Genera un código temporal para que el usuario pueda
-# recuperar su contraseña mediante RUT y correo.
-
 @api_view(['POST'])
 def solicitar_recuperacion(request):
-
     rut = request.data.get('rut')
     correo = request.data.get('correo')
 
-
     if not rut or not correo:
-
         return Response(
-            {
-                "error": "Debe ingresar RUT y correo"
-            },
+            {"error": "Debe ingresar RUT y correo"},
             status=status.HTTP_400_BAD_REQUEST
         )
-
 
     if not validar_rut(rut):
-
         return Response(
-            {
-                "error": "RUT inválido"
-            },
+            {"error": "RUT inválido"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-
     try:
-
-        persona = Persona.objects.get(
-            rut=rut,
-            correo=correo
-        )
-
-
+        persona = Persona.objects.get(rut=formatear_rut(rut), correo=correo)
         codigo = str(random.randint(100000, 999999))
-
 
         RecuperacionContraseña.objects.create(
             persona=persona,
             codigo=codigo
         )
 
-
         return Response(
             {
                 "mensaje": "Código generado correctamente",
-
-                # SOLO PARA PRUEBAS
-                # después debe enviarse por correo
                 "codigo": codigo
             },
-
             status=status.HTTP_200_OK
         )
 
-
     except Persona.DoesNotExist:
-
-
         return Response(
-
-            {
-                "error": "Los datos no coinciden"
-            },
-
+            {"error": "Los datos no coinciden"},
             status=status.HTTP_404_NOT_FOUND
         )
 
-# CAMBIAR CONTRASEÑA MEDIANTE CÓDIGO DE RECUPERACIÓN
-# Verifica el código generado y permite establecer una
-# nueva contraseña almacenada con Argon2.
-
+# CAMBIAR CONTRASEÑA RECUPERADA
 @api_view(['PUT'])
 def cambiar_contraseña_recuperada(request):
-
     rut = request.data.get('rut')
     codigo = request.data.get('codigo')
     nueva_contraseña = request.data.get('nueva_contraseña')
 
-
     if not rut or not codigo or not nueva_contraseña:
-
         return Response(
-
-            {
-                "error": "Debe completar todos los campos"
-            },
-
+            {"error": "Debe completar todos los campos"},
             status=status.HTTP_400_BAD_REQUEST
         )
-
 
     if not validar_rut(rut):
-
         return Response(
-
-            {
-                "error": "RUT inválido"
-            },
-
+            {"error": "RUT inválido"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-
-
     try:
-
-        persona = Persona.objects.get(
-            rut=rut
-        )
-
-
+        persona = Persona.objects.get(rut=formatear_rut(rut))
         recuperacion = RecuperacionContraseña.objects.filter(
-
             persona=persona,
             codigo=codigo,
             usado=False
-
         ).last()
 
-
-
         if recuperacion is None:
-
-
-            return Response(
-
-                {
-                    "error": "Código incorrecto"
-                },
-
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-
+            return Response({"error": "Código incorrecto"}, status=status.HTTP_400_BAD_REQUEST)
 
         if not recuperacion.valido():
+            return Response({"error": "El código expiró"}, status=status.HTTP_400_BAD_REQUEST)
 
-
-            return Response(
-
-                {
-                    "error": "El código expiró"
-                },
-
-                status=status.HTTP_400_BAD_REQUEST
-            )
-
-
-
-        # Guardar contraseña usando Argon2
-
-        persona.contraseña = make_password(
-            nueva_contraseña
-        )
-
+        persona.contraseña = make_password(nueva_contraseña)
         persona.save()
 
-
-
-        # Invalidar código
-
         recuperacion.usado = True
-
         recuperacion.save()
 
-
-
-        return Response(
-
-            {
-                "mensaje": "Contraseña cambiada correctamente"
-            },
-
-            status=status.HTTP_200_OK
-        )
-
-
+        return Response({"mensaje": "Contraseña cambiada correctamente"}, status=status.HTTP_200_OK)
 
     except Persona.DoesNotExist:
+        return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
-
-        return Response(
-
-            {
-                "error": "Usuario no encontrado"
-            },
-
-            status=status.HTTP_404_NOT_FOUND
-        )
-
+# LISTAR PERSONAL (Bomberos y Aspirantes combinados)
 @api_view(['GET'])
 def listar_personal(request):
     try:
-        bomberos = Bombero.objects.select_related('rut').all()
         data = []
+
+        # 1. Obtener Bomberos oficiales
+        bomberos = Bombero.objects.select_related('rut').all()
         for b in bomberos:
             persona = b.rut
             data.append({
@@ -897,15 +678,37 @@ def listar_personal(request):
                 "direccion": persona.direccion,
                 "rango": b.rango,
                 "nivel": b.nivel,
+                "tipo_usuario": "Bombero",
                 "fecha_ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
                 "ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
                 "estado": "activo" if b.estado else "inactivo"
             })
+
+        # 2. Obtener Aspirantes (en formación)
+        aspirantes = Aspirante.objects.select_related('rut').all()
+        for a in aspirantes:
+            persona = a.rut
+            data.append({
+                "rut": persona.rut,
+                "nombres": persona.nombres,
+                "apellidos": persona.apellidos,
+                "nombre": f"{persona.nombres} {persona.apellidos}".strip(),
+                "telefono": persona.telefono,
+                "correo": persona.correo,
+                "direccion": persona.direccion,
+                "rango": "Aspirante",
+                "nivel": "En formación",
+                "tipo_usuario": "Aspirante",
+                "fecha_ingreso": str(a.fecha_ingreso) if a.fecha_ingreso else "",
+                "ingreso": str(a.fecha_ingreso) if a.fecha_ingreso else "",
+                "estado": "activo" if getattr(a, 'estado', True) else "inactivo"
+            })
+
         return Response(data, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-#Noticias
+# NOTICIAS
 def tiene_permiso_noticias(rut_bombero):
     if not rut_bombero:
         return False, None
@@ -982,7 +785,6 @@ def crear_noticia(request):
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-
 @api_view(["DELETE"])
 def eliminar_noticia(request, id_noticia):
     try:
@@ -997,16 +799,10 @@ def eliminar_noticia(request, id_noticia):
 
         noticia = Noticias.objects.filter(id_noticias=id_noticia).first()
         if not noticia:
-            return Response(
-                {"error": "La noticia no existe."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return Response({"error": "La noticia no existe."}, status=status.HTTP_404_NOT_FOUND)
 
         noticia.delete()
-        return Response(
-            {"mensaje": "Noticia eliminada correctamente."},
-            status=status.HTTP_200_OK
-        )
+        return Response({"mensaje": "Noticia eliminada correctamente."}, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -1024,10 +820,7 @@ def editar_noticia(request, id_noticia):
 
         noticia = Noticias.objects.filter(id_noticias=id_noticia).first()
         if not noticia:
-            return Response(
-                {"error": "La noticia no existe."},
-                status=status.HTTP_404_NOT_FOUND
-            )
+            return Response({"error": "La noticia no existe."}, status=status.HTTP_404_NOT_FOUND)
 
         titulo = request.data.get("titulo")
         cuerpo = request.data.get("cuerpo")
@@ -1044,9 +837,140 @@ def editar_noticia(request, id_noticia):
 
         noticia.save()
 
-        return Response(
-            {"mensaje": "Noticia editada correctamente."},
-            status=status.HTTP_200_OK
-        )
+        return Response({"mensaje": "Noticia editada correctamente."}, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+# POSTULACIONES
+@api_view(['POST'])
+def postular(request):
+    try:
+        data = request.data
+        rut = data.get('rut')
+        if not rut or not validar_rut(rut):
+            return Response({"error": "RUT inválido."}, status=status.HTTP_400_BAD_REQUEST)
+        
+        rut = formatear_rut(rut)
+
+        if Persona.objects.filter(rut=rut).exists():
+            return Response({"error": "Este RUT ya pertenece a un integrante registrado."}, status=status.HTTP_400_BAD_REQUEST)
+
+        if Postulacion.objects.filter(rut=rut, estado="PENDIENTE").exists():
+            return Response({"error": "Ya tienes una postulación en proceso de revisión."}, status=status.HTTP_400_BAD_REQUEST)
+
+        codigo = f"POST-{datetime.now().year}-{uuid.uuid4().hex[:6].upper()}"
+
+        postulacion = Postulacion.objects.create(
+            codigo=codigo,
+            rut=rut,
+            nombre_completo=data.get('nombre_completo'),
+            correo=data.get('correo'),
+            telefono=data.get('telefono'),
+            numero_documento=data.get('numero_documento'),
+            fecha_nacimiento=data.get('fecha_nacimiento'),
+            motivacion=data.get('motivacion'),
+            doc_cedula=data.get('doc_cedula', ''),
+            doc_antecedentes=data.get('doc_antecedentes', ''),
+            doc_salud=data.get('doc_salud', '')
+        )
+
+        return Response({
+            "mensaje": "Postulación recibida con éxito.",
+            "codigo": postulacion.codigo
+        }, status=status.HTTP_201_CREATED)
+
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['GET'])
+def listar_postulaciones(request):
+    try:
+        rut_solicitante = request.query_params.get('rut')
+        if not tiene_permiso_administrativo(rut_solicitante):
+            return Response({"error": "No tienes privilegios para ver postulaciones."}, status=status.HTTP_403_FORBIDDEN)
+
+        postulaciones = Postulacion.objects.all().order_by('-fecha_postulacion')
+        resultado = []
+        for p in postulaciones:
+            docs_count = sum(1 for d in [p.doc_cedula, p.doc_antecedentes, p.doc_salud] if d)
+            resultado.append({
+                "id": p.codigo,
+                "db_id": p.id_postulacion,
+                "rut": p.rut,
+                "nombre": p.nombre_completo,
+                "correo": p.correo,
+                "telefono": p.telefono,
+                "numero_documento": p.numero_documento,
+                "fecha_nacimiento": str(p.fecha_nacimiento),
+                "fecha": str(p.fecha_postulacion),
+                "motivacion": p.motivacion,
+                "estado": p.estado.lower(),
+                "docs": docs_count,
+                "archivos": {
+                    "cedula": p.doc_cedula,
+                    "antecedentes": p.doc_antecedentes,
+                    "salud": p.doc_salud
+                }
+            })
+
+        return Response(resultado, status=status.HTTP_200_OK)
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+@api_view(['PUT'])
+def resolver_postulacion(request, id_postulacion):
+    """Permite al Capitán o Director Aprobar (convirtiéndolo en Aspirante) o Rechazar"""
+    rut_solicitante = request.data.get('rut_solicitante')
+    accion = request.data.get('accion')
+
+    if not rut_solicitante:
+        return Response({"error": "No se proporcionó el RUT del autorizador."}, status=status.HTTP_400_BAD_REQUEST)
+
+    if not tiene_permiso_administrativo(rut_solicitante):
+        return Response({"error": "No tienes permisos administrativos."}, status=status.HTTP_403_FORBIDDEN)
+
+    try:
+        post = Postulacion.objects.get(id_postulacion=id_postulacion)
+
+        if accion == 'APROBAR':
+            with transaction.atomic():
+                post.estado = "APROBADA"
+                post.save()
+
+                partes = post.nombre_completo.strip().split(' ')
+                nombres = partes[0]
+                apellidos = " ".join(partes[1:]) if len(partes) > 1 else ""
+
+                persona, _ = Persona.objects.get_or_create(
+                    rut=post.rut,
+                    defaults={
+                        'nombres': nombres,
+                        'apellidos': apellidos,
+                        'telefono': post.telefono,
+                        'correo': post.correo,
+                        'contraseña': make_password(post.rut),
+                        'direccion': 'Calama'
+                    }
+                )
+
+                Aspirante.objects.get_or_create(
+                    rut=persona,
+                    defaults={
+                        'fecha_ingreso': datetime.now().date(),
+                        'estado': True
+                    }
+                )
+
+            return Response({
+                "mensaje": f"Postulante {post.nombre_completo} aceptado como Aspirante oficial."
+            }, status=status.HTTP_200_OK)
+
+        elif accion == 'RECHAZAR':
+            post.estado = "RECHAZADA"
+            post.save()
+            return Response({"mensaje": "Postulación rechazada."}, status=status.HTTP_200_OK)
+
+        return Response({"error": "Acción no válida."}, status=status.HTTP_400_BAD_REQUEST)
+
+    except Postulacion.DoesNotExist:
+        return Response({"error": "Postulación no encontrada."}, status=status.HTTP_404_NOT_FOUND)
