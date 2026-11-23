@@ -17,7 +17,15 @@ urlpatterns = [
     #Emergencias
     path('emergencias/listar/', views.listar_emergencias),
     path('emergencias/crear/', views.crear_emergencia),
-    path('emergencias/eliminar/<int:id_emergencia>/', views.eliminar_emergencia),
+    path('emergencias/eliminar/<str:id_emergencia>/', views.eliminar_emergencia),
+    path('emergencias/eliminar/', views.eliminar_emergencia),
+
+    #Asistencias
+    path('asistencias/listar/', views.listar_asistencias),
+    path('asistencias/crear/', views.crear_asistencia_completa),
+    path('asistencias/votar/', views.votar_asistencia),
+    path('asistencias/eliminar/<str:id_actividad>/', views.eliminar_asistencia),
+    path('asistencias/eliminar/', views.eliminar_asistencia),
 
     # Mapa / Geolocalización
     #path('mapa/unidades/', views.listar_unidades_mapa, name='listar_unidades_mapa'),

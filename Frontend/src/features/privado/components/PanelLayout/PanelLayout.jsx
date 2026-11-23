@@ -6,7 +6,7 @@ import Logo from '../../../../components/ui/Logo'
 import ToggleTema from '../../../../components/ui/ToggleTema'
 import {
   IconoPanel, IconoGrupo, IconoCamion, IconoCalendario,
-  IconoDocumentos, IconoBandeja, IconoSalir, IconoMenu, IconoCerrar, IconoCasa, IconoCurso, IconoArchivo, IconoFuego, IconoReloj, IconoPersona, IconoLapiz
+  IconoDocumentos, IconoBandeja, IconoSalir, IconoMenu, IconoCerrar, IconoCasa, IconoCurso, IconoArchivo, IconoFuego, IconoReloj, IconoPersona, IconoLapiz, IconoAsistencia
 } from '../../../../components/ui/Icono'
 import './PanelLayout.css'
 
@@ -34,8 +34,9 @@ const SECCIONES = [
   {
     titulo: 'Operación',
     items: [
+      { to: ROUTES.PANEL_ASISTENCIAS, texto: 'Asistencias', icono: IconoAsistencia },
+      { to: ROUTES.PANEL_EMERGENCIAS, texto: 'Emergencias', icono: IconoFuego },
       { to: ROUTES.PANEL_UNIDADES, texto: 'Material Mayor', icono: IconoCamion, rolesPermitidos: ['capitán', 'capitan', 'director', 'teniente', 'bombero'] },
-      { to: ROUTES.PANEL_EMERGENCIAS, texto: 'Emergencias', icono: IconoFuego, rolesPermitidos: TODOS },
       { to: ROUTES.PANEL_TURNOS, texto: 'Turnos', icono: IconoCalendario, rolesPermitidos: ['capitán', 'capitan', 'director', 'teniente', 'bombero'] },
       { to: ROUTES.PANEL_CURSOS, texto: 'Cursos', icono: IconoCurso, rolesPermitidos: ['capitán', 'capitan', 'director', 'teniente', 'bombero'] },
     ],

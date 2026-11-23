@@ -12,6 +12,8 @@ import random
 from Administracion.models import *
 from Administracion.serializers import *
 from Operacion.models import *
+import jwt
+from .jwt_utils import generar_tokens, decodificar_token, obtener_token_de_request, jwt_requerido
 
 # 2. CONSTANTES Y CONFIGURACIONES
 ROLES_AUTORIZADOS_NOTICIAS = [
@@ -427,12 +429,24 @@ def ascender_aspirante(request, rut_bombero=None, **kwargs):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # OBTENER PERFIL ACTUALIZADO
-@api_view(['POST'])
+@api_view(['GET', 'POST'])
 def obtener_perfil(request):
-    rut = request.data.get('rut')
+    rut = None
+    if request.method == 'POST' and hasattr(request, 'data'):
+        rut = request.data.get('rut')
+
+    # Si no se envía rut explícito en el body, se obtiene desde el token JWT
+    if not rut:
+        token = obtener_token_de_request(request)
+        if token:
+            try:
+                payload = decodificar_token(token)
+                rut = payload.get('rut')
+            except Exception:
+                pass
 
     if not rut:
-        return Response({"error": "Falta el RUT"}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({"error": "Falta el RUT o token de autenticación"}, status=status.HTTP_400_BAD_REQUEST)
     
     rut = formatear_rut(rut)
 
@@ -464,7 +478,7 @@ def obtener_perfil(request):
     except Persona.DoesNotExist:
         return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
 
-# INICIO DE SESIÓN
+# INICIO DE SESIÓN CON JWT
 @api_view(['POST'])
 def inicio_sesion(request):
     rut = request.data.get('rut')
@@ -495,9 +509,15 @@ def inicio_sesion(request):
 
         if Bombero.objects.filter(rut=persona).exists():
             bombero = Bombero.objects.get(rut=persona)
+            tokens = generar_tokens(persona, bombero=bombero)
             return Response(
                 {
                     "mensaje": "Inicio de sesión exitoso",
+                    "access_token": tokens["access_token"],
+                    "refresh_token": tokens["refresh_token"],
+                    "token": tokens["access_token"],
+                    "expires_in": tokens["expires_in"],
+                    "token_type": "Bearer",
                     "tipo_usuario": "Bombero",
                     "rut": persona.rut,
                     "nombre": persona.nombres,
@@ -509,9 +529,16 @@ def inicio_sesion(request):
             )
 
         elif Aspirante.objects.filter(rut=persona).exists():
+            aspirante = Aspirante.objects.get(rut=persona)
+            tokens = generar_tokens(persona, aspirante=aspirante)
             return Response(
                 {
                     "mensaje": "Inicio de sesión exitoso",
+                    "access_token": tokens["access_token"],
+                    "refresh_token": tokens["refresh_token"],
+                    "token": tokens["access_token"],
+                    "expires_in": tokens["expires_in"],
+                    "token_type": "Bearer",
                     "tipo_usuario": "Aspirante",
                     "rut": persona.rut,
                     "nombre": persona.nombres,
@@ -529,6 +556,97 @@ def inicio_sesion(request):
     except Persona.DoesNotExist:
         return Response(
             {"error": "RUT o contraseña incorrectos"},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
+
+# REFRESCAR TOKEN JWT
+@api_view(['POST'])
+def refrescar_token(request):
+    refresh_token = request.data.get('refresh_token')
+    if not refresh_token:
+        return Response(
+            {"error": "Debe proporcionar el refresh_token"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        payload = decodificar_token(refresh_token)
+        if payload.get('token_type') != 'refresh':
+            return Response(
+                {"error": "El token proporcionado no es un refresh_token válido"},
+                status=status.HTTP_400_BAD_REQUEST
+            )
+
+        rut = payload.get('rut')
+        try:
+            persona = Persona.objects.get(rut=rut)
+        except Persona.DoesNotExist:
+            return Response(
+                {"error": "Usuario asociado al token no existe"},
+                status=status.HTTP_404_NOT_FOUND
+            )
+        except Exception:
+            persona = Persona(rut=rut)
+
+        tokens = generar_tokens(persona)
+
+        return Response({
+            "mensaje": "Token renovado con éxito",
+            "access_token": tokens["access_token"],
+            "refresh_token": tokens["refresh_token"],
+            "token": tokens["access_token"],
+            "expires_in": tokens["expires_in"],
+            "token_type": "Bearer"
+        }, status=status.HTTP_200_OK)
+
+    except jwt.ExpiredSignatureError:
+        return Response(
+            {"error": "La sesión ha expirado por completo. Por favor ingresa nuevamente."},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
+    except (jwt.InvalidTokenError, Persona.DoesNotExist):
+        return Response(
+            {"error": "Token de actualización inválido o usuario inexistente"},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
+
+# VERIFICAR TOKEN JWT
+@api_view(['GET', 'POST'])
+def verificar_token(request):
+    token = None
+    if request.method == 'POST' and hasattr(request, 'data'):
+        token = request.data.get('token')
+    if not token:
+        token = obtener_token_de_request(request)
+
+    if not token:
+        return Response(
+            {"valido": False, "error": "Token JWT no proporcionado"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    try:
+        payload = decodificar_token(token)
+        return Response({
+            "valido": True,
+            "usuario": {
+                "rut": payload.get('rut'),
+                "nombre": payload.get('nombres'),
+                "apellido": payload.get('apellidos'),
+                "correo": payload.get('correo'),
+                "tipo_usuario": payload.get('tipo_usuario'),
+                "rango": payload.get('rango'),
+                "nivel": payload.get('nivel')
+            }
+        }, status=status.HTTP_200_OK)
+    except jwt.ExpiredSignatureError:
+        return Response(
+            {"valido": False, "error": "Token expirado"},
+            status=status.HTTP_401_UNAUTHORIZED
+        )
+    except jwt.InvalidTokenError:
+        return Response(
+            {"valido": False, "error": "Token inválido"},
             status=status.HTTP_401_UNAUTHORIZED
         )
 

@@ -35,6 +35,7 @@ export const ROUTES = {
   PANEL_CURSOS: '/panel/cursos',
   PANEL_COMUNICADOS: '/panel/comunicados',
   PANEL_NOTICIAS: '/panel/noticias',
+  PANEL_ASISTENCIAS: '/panel/asistencias',
   PANEL_EMERGENCIAS: '/panel/emergencias',
   PANEL_DISPONIBILIDAD: '/panel/disponibilidad',
   PANEL_INFO_PERSONAL: '/panel/informacion-personal',

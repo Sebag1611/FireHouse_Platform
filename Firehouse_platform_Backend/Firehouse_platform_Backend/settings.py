@@ -47,6 +47,14 @@ INSTALLED_APPS = [
     'Operacion'
 ]
 
+REST_FRAMEWORK = {
+    'DEFAULT_AUTHENTICATION_CLASSES': [
+        'Administracion.jwt_utils.JWTAuthentication',
+        'rest_framework.authentication.SessionAuthentication',
+    ],
+    'UNAUTHENTICATED_USER': None,
+}
+
 MIDDLEWARE = [
     'django.middleware.security.SecurityMiddleware',
     'django.contrib.sessions.middleware.SessionMiddleware',
@@ -84,7 +92,8 @@ WSGI_APPLICATION = 'Firehouse_platform_Backend.wsgi.application'
 DATABASES = {
     'default': dj_database_url.config(
         default=os.getenv('DATABASE_URL'),
-        conn_max_age=600
+        conn_max_age=0,
+        conn_health_checks=True
     )
 }
 

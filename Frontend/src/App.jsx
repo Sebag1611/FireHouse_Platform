@@ -7,7 +7,7 @@ import { Inicio, Nosotros, DirectoresHonorarios, Unidades, Noticias, Contacto, P
 import { SesionProvider } from './features/privado/context/SesionContext'
 import LayoutPrivado from './features/privado/LayoutPrivado'
 import RutaProtegida from './features/privado/components/RutaProtegida/RutaProtegida'
-import { Dashboard, Personal, UnidadesOperativas, Turnos, Comunicados, Postulaciones, Cursos, NoticiasInternas, Emergencias, Disponibilidad, InformacionPersonal, MiPerfil } from './features/privado/pages'
+import { Dashboard, Personal, UnidadesOperativas, Turnos, Comunicados, Postulaciones, Cursos, NoticiasInternas, Emergencias, Asistencias, Disponibilidad, InformacionPersonal, MiPerfil } from './features/privado/pages'
 
 export default function App() {
   return (
@@ -36,7 +36,8 @@ export default function App() {
         
         <Route path={ROUTES.PANEL_COMUNICADOS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero']}><Comunicados /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_NOTICIAS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><NoticiasInternas /></RutaProtegida></LayoutPrivado>} />
-        <Route path={ROUTES.PANEL_EMERGENCIAS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><Emergencias /></RutaProtegida></LayoutPrivado>} />
+        <Route path={ROUTES.PANEL_ASISTENCIAS} element={<LayoutPrivado><RutaProtegida><Asistencias /></RutaProtegida></LayoutPrivado>} />
+        <Route path={ROUTES.PANEL_EMERGENCIAS} element={<LayoutPrivado><RutaProtegida><Emergencias /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_DISPONIBILIDAD} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><Disponibilidad /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_INFO_PERSONAL} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><InformacionPersonal /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_MI_PERFIL} element={<LayoutPrivado><RutaProtegida><MiPerfil /></RutaProtegida></LayoutPrivado>} />

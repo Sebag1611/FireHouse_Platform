@@ -15,6 +15,14 @@ class Persona(models.Model):
     def __str__(self):
         return f"{self.nombres} {self.apellidos}"
 
+    @property
+    def is_authenticated(self):
+        return True
+
+    @property
+    def is_anonymous(self):
+        return False
+
 
 # HERENCIAS / ROLES DE PERSONA
 class Bombero(models.Model):

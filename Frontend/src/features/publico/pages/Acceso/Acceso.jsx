@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, useEffect } from 'react'
 import { Link, useNavigate } from 'react-router-dom'
 import Logo from '../../../../components/ui/Logo'
 import { IconoEscudo } from '../../../../components/ui/Icono'
@@ -15,7 +15,14 @@ export default function Acceso() {
   const [cargando, setCargando] = useState(false) 
 
   const navigate = useNavigate()
-  const { iniciarSesion } = useSesion()
+  const { iniciarSesion, autenticado, cargando: validandoSesion } = useSesion()
+
+  // Si ya tiene sesión JWT activa y válida, redirigir al panel
+  useEffect(() => {
+    if (autenticado && !validandoSesion) {
+      navigate('/panel', { replace: true })
+    }
+  }, [autenticado, validandoSesion, navigate])
 
   const cambiarRut = (e) => {
     // Formatea con guión al instante a medida que se teclea

@@ -16,9 +16,15 @@ Including another URLconf
 """
 from django.contrib import admin
 from django.urls import path, include
+import Administracion.views as admin_views
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path('api/Operacion/', include('Operacion.urls')),
     path('api/Administracion/', include('Administracion.urls')),
+
+    # Rutas directas para JWT
+    path('api/token/', admin_views.inicio_sesion, name='api_token_obtain'),
+    path('api/token/refresh/', admin_views.refrescar_token, name='api_token_refresh'),
+    path('api/token/verify/', admin_views.verificar_token, name='api_token_verify'),
 ]

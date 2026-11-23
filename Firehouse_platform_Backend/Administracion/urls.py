@@ -11,9 +11,11 @@ urlpatterns = [
     path('ascender-aspirante/<str:rut_bombero>/', views.ascender_aspirante, name='ascender_aspirante'),
     path('eliminar-bombero/<str:rut_bombero>/', views.eliminar_bombero, name='eliminar_bombero'),
     
-    # Autenticación y sesión
+    # Autenticación y sesión JWT
     path('perfil/', views.obtener_perfil),
     path('login/', views.inicio_sesion),
+    path('token/refresh/', views.refrescar_token, name='token_refresh'),
+    path('token/verify/', views.verificar_token, name='token_verify'),
     
     # Gestión de contraseñas
     path('cambiar-contrasena/', views.cambiar_contraseña),
