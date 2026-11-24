@@ -1,0 +1,364 @@
+/* ============================================================
+   MODAL DE RECUPERAR CONTRASEÑA · SISTEMA DE DISEÑO BOMBERIL
+   ============================================================ */
+
+.modal-recuperar-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10000;
+  background: rgba(0, 0, 0, 0.76);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  animation: modalRecuperarFadeIn 0.2s ease-out;
+}
+
+.modal-recuperar {
+  position: relative;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  width: 100%;
+  max-width: 480px;
+  box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65), 0 0 0 1px rgba(255, 255, 255, 0.05);
+  animation: modalRecuperarSlideIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+  overflow: hidden;
+  color: var(--humo);
+}
+
+@keyframes modalRecuperarFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes modalRecuperarSlideIn {
+  from {
+    opacity: 0;
+    transform: scale(0.95) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.modal-recuperar__cerrar {
+  position: absolute;
+  top: 18px;
+  right: 18px;
+  background: transparent;
+  border: none;
+  color: var(--gris);
+  cursor: pointer;
+  padding: 6px;
+  border-radius: var(--radio-sm);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  transition: var(--transicion);
+  z-index: 2;
+}
+
+.modal-recuperar__cerrar:hover:not(:disabled) {
+  color: var(--humo);
+  background: var(--superficie-2);
+}
+
+.modal-recuperar__contenido {
+  padding: 36px 32px 32px;
+}
+
+.modal-recuperar__contenido--exito {
+  text-align: center;
+  padding: 44px 32px 36px;
+}
+
+.modal-recuperar__icono-top {
+  width: 52px;
+  height: 52px;
+  border-radius: 12px;
+  background: rgba(21, 102, 63, 0.16);
+  border: 1px solid rgba(46, 157, 104, 0.25);
+  color: var(--verde-claro);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin-bottom: 20px;
+}
+
+.modal-recuperar__icono-exito {
+  width: 76px;
+  height: 76px;
+  border-radius: 50%;
+  background: rgba(39, 194, 110, 0.16);
+  border: 2px solid var(--disponible);
+  color: var(--disponible);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 0 auto 24px;
+}
+
+.modal-recuperar__usuario-confirmado {
+  display: inline-flex;
+  align-items: center;
+  background: rgba(46, 157, 104, 0.12);
+  border: 1px solid rgba(46, 157, 104, 0.3);
+  color: var(--verde-claro);
+  border-radius: var(--radio-sm);
+  padding: 6px 12px;
+  font-size: 0.88rem;
+  margin-bottom: 12px;
+}
+
+.modal-recuperar__usuario-confirmado strong {
+  color: var(--humo);
+  margin-left: 4px;
+}
+
+.modal-recuperar__titulo {
+  font-family: var(--display);
+  font-size: 1.55rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.02em;
+  margin-bottom: 8px;
+  color: var(--humo);
+}
+
+.modal-recuperar__descripcion {
+  font-size: 0.92rem;
+  line-height: 1.55;
+  color: var(--gris);
+  margin-bottom: 24px;
+}
+
+.modal-recuperar__descripcion strong {
+  color: var(--humo);
+}
+
+.modal-recuperar__link-cambiar {
+  background: transparent;
+  border: none;
+  color: var(--verde-claro);
+  font-size: 0.88rem;
+  cursor: pointer;
+  padding: 0;
+  margin-left: 6px;
+  text-decoration: underline;
+}
+
+.modal-recuperar__link-cambiar:hover {
+  color: var(--humo);
+}
+
+/* Alertas de error o información */
+.modal-recuperar__alerta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 16px;
+  border-radius: var(--radio-sm);
+  font-size: 0.88rem;
+  line-height: 1.4;
+  margin-bottom: 20px;
+}
+
+.modal-recuperar__alerta--error {
+  background: rgba(193, 39, 45, 0.14);
+  border: 1px solid rgba(193, 39, 45, 0.4);
+  color: var(--rojo-claro);
+}
+
+.modal-recuperar__alerta--info {
+  background: rgba(21, 102, 63, 0.14);
+  border: 1px solid rgba(46, 157, 104, 0.35);
+  color: var(--verde-claro);
+}
+
+/* Campos de formulario */
+.modal-recuperar__form {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.modal-recuperar__campo {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-recuperar__campo label {
+  font-family: var(--display);
+  font-size: 0.88rem;
+  font-weight: 500;
+  letter-spacing: 0.03em;
+  color: var(--humo);
+}
+
+.modal-recuperar__req {
+  color: var(--rojo);
+}
+
+.modal-recuperar__input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.modal-recuperar__input-icono {
+  position: absolute;
+  left: 14px;
+  color: var(--gris-tenue);
+  pointer-events: none;
+  display: flex;
+  align-items: center;
+}
+
+.modal-recuperar__input-wrap input {
+  width: 100%;
+  background: var(--carbon);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  padding: 12px 42px 12px 42px;
+  color: var(--humo);
+  font-size: 0.95rem;
+  font-family: var(--body);
+  transition: var(--transicion);
+}
+
+.modal-recuperar__input-wrap input:focus {
+  outline: none;
+  border-color: var(--verde-claro);
+  box-shadow: 0 0 0 3px rgba(46, 157, 104, 0.2);
+}
+
+.modal-recuperar__toggle-ver {
+  position: absolute;
+  right: 10px;
+  background: transparent;
+  border: none;
+  color: var(--gris-tenue);
+  cursor: pointer;
+  padding: 6px;
+  display: flex;
+  align-items: center;
+  border-radius: 4px;
+  transition: var(--transicion);
+}
+
+.modal-recuperar__toggle-ver:hover {
+  color: var(--humo);
+}
+
+/* Input especial para el código de 6 dígitos */
+.modal-recuperar__codigo-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.modal-recuperar__codigo-input {
+  width: 100%;
+  background: var(--carbon);
+  border: 2px solid var(--borde);
+  border-radius: var(--radio-sm);
+  padding: 14px 16px;
+  color: var(--verde-claro);
+  font-family: 'Courier New', Courier, monospace;
+  font-size: 1.8rem;
+  font-weight: 800;
+  text-align: center;
+  letter-spacing: 12px;
+  transition: var(--transicion);
+}
+
+.modal-recuperar__codigo-input:focus {
+  outline: none;
+  border-color: var(--verde-claro);
+  box-shadow: 0 0 0 4px rgba(46, 157, 104, 0.2);
+  background: rgba(21, 102, 63, 0.08);
+}
+
+.modal-recuperar__codigo-ayuda {
+  font-size: 0.78rem;
+  color: var(--gris-tenue);
+  text-align: center;
+}
+
+/* Indicador de coincidencia de contraseñas */
+.modal-recuperar__coincidencia {
+  font-size: 0.8rem;
+  margin-top: 2px;
+}
+
+.modal-recuperar__coincidencia--ok {
+  color: var(--disponible);
+}
+
+.modal-recuperar__coincidencia--error {
+  color: var(--rojo-claro);
+}
+
+/* Reenviar código */
+.modal-recuperar__reenviar-box {
+  text-align: center;
+  margin: 4px 0 6px;
+}
+
+.modal-recuperar__link-reenviar {
+  background: transparent;
+  border: none;
+  color: var(--verde-claro);
+  font-size: 0.85rem;
+  cursor: pointer;
+  text-decoration: underline;
+  padding: 4px 8px;
+}
+
+.modal-recuperar__link-reenviar:hover:not(:disabled) {
+  color: var(--humo);
+}
+
+.modal-recuperar__reenviar-espera {
+  font-size: 0.82rem;
+  color: var(--gris-tenue);
+}
+
+/* Acciones y botones */
+.modal-recuperar__acciones {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  margin-top: 10px;
+}
+
+.modal-recuperar__acciones--centro {
+  justify-content: center;
+  margin-top: 24px;
+}
+
+.modal-recuperar__btn-submit {
+  flex: 1;
+}
+
+.modal-recuperar__btn-exito {
+  padding: 12px 32px;
+  font-size: 1rem;
+}
+
+@media (max-width: 520px) {
+  .modal-recuperar__contenido {
+    padding: 28px 20px 24px;
+  }
+  
+  .modal-recuperar__codigo-input {
+    font-size: 1.4rem;
+    letter-spacing: 8px;
+  }
+}

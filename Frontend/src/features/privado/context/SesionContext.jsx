@@ -138,6 +138,16 @@ export function SesionProvider({ children }) {
     }
   }, [])
 
+  const actualizarPerfilLocal = (nuevosDatos) => {
+    setUsuarioActual((prev) => {
+      const actualizado = { ...prev, ...nuevosDatos }
+      try {
+        sessionStorage.setItem('firehouse_usuario_actual', JSON.stringify(actualizado))
+      } catch (_) {}
+      return actualizado
+    })
+  }
+
   const tokenString = usuarioActual?.access_token || usuarioActual?.token || obtenerToken() || ''
   const payloadJWT = decodificarJWT(tokenString)
 
@@ -147,6 +157,7 @@ export function SesionProvider({ children }) {
     cargando,
     iniciarSesion,
     cerrarSesion,
+    actualizarPerfilLocal,
     authFetch: fetchConAuth,
     token: tokenString,
     refreshToken: usuarioActual?.refresh_token || obtenerRefreshToken() || '',
@@ -156,8 +167,13 @@ export function SesionProvider({ children }) {
     nivel: usuarioActual?.nivel || payloadJWT?.nivel || '',
     tipo: usuarioActual?.tipo_usuario || payloadJWT?.tipo_usuario || '',
     rut: usuarioActual?.rut || payloadJWT?.rut || '',
+    correo: usuarioActual?.correo || payloadJWT?.correo || '',
+    telefono: usuarioActual?.telefono || payloadJWT?.telefono || '',
+    direccion: usuarioActual?.direccion || payloadJWT?.direccion || '',
+    nombres: usuarioActual?.nombres || usuarioActual?.nombre || payloadJWT?.nombres || '',
+    apellidos: usuarioActual?.apellidos || usuarioActual?.apellido || payloadJWT?.apellidos || '',
     nombreCompleto: usuarioActual
-      ? `${usuarioActual.nombre || ''} ${usuarioActual.apellido || ''}`.trim()
+      ? `${usuarioActual.nombres || usuarioActual.nombre || ''} ${usuarioActual.apellidos || usuarioActual.apellido || ''}`.trim()
       : (payloadJWT ? `${payloadJWT.nombres || ''} ${payloadJWT.apellidos || ''}`.trim() : '')
   }
 

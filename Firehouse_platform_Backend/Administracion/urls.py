@@ -13,6 +13,7 @@ urlpatterns = [
     
     # Autenticación y sesión JWT
     path('perfil/', views.obtener_perfil),
+    path('perfil/actualizar/', views.actualizar_perfil),
     path('login/', views.inicio_sesion),
     path('token/refresh/', views.refrescar_token, name='token_refresh'),
     path('token/verify/', views.verificar_token, name='token_verify'),

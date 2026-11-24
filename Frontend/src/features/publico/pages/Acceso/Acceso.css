@@ -60,6 +60,12 @@
   font-size: 0.88rem;
   color: var(--verde-claro);
   margin: -6px 0 22px;
+  background: none;
+  border: none;
+  cursor: pointer;
+  padding: 0;
+  text-align: left;
+  font-family: inherit;
 }
 
 .acceso__recuperar:hover {

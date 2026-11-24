@@ -4,6 +4,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import transaction, connection
+from django.conf import settings
 from datetime import datetime
 import uuid
 import random
@@ -12,6 +13,7 @@ import random
 from Administracion.models import *
 from Administracion.serializers import *
 from Operacion.models import *
+from .servicios_email import enviar_codigo_recuperacion
 import jwt
 from .jwt_utils import generar_tokens, decodificar_token, obtener_token_de_request, jwt_requerido
 
@@ -428,11 +430,11 @@ def ascender_aspirante(request, rut_bombero=None, **kwargs):
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-# OBTENER PERFIL ACTUALIZADO
-@api_view(['GET', 'POST'])
+# OBTENER Y ACTUALIZAR PERFIL DEL USUARIO
+@api_view(['GET', 'POST', 'PUT'])
 def obtener_perfil(request):
     rut = None
-    if request.method == 'POST' and hasattr(request, 'data'):
+    if hasattr(request, 'data') and request.data:
         rut = request.data.get('rut')
 
     # Si no se envía rut explícito en el body, se obtiene desde el token JWT
@@ -453,30 +455,56 @@ def obtener_perfil(request):
     try:
         persona = Persona.objects.get(rut=rut)
 
-        if Bombero.objects.filter(rut=persona).exists():
-            bombero = Bombero.objects.get(rut=persona)
-            return Response({
-                "rut": persona.rut,
-                "nombres": persona.nombres,
-                "apellidos": persona.apellidos,
-                "rango": bombero.rango,
-                "nivel": bombero.nivel,
-                "tipo_usuario": "Bombero"
-            }, status=status.HTTP_200_OK)
+        # Si es petición de actualización (PUT o POST con acción actualizar)
+        if request.method == 'PUT' or (request.method == 'POST' and request.data.get('accion') == 'actualizar'):
+            if 'nombres' in request.data and request.data['nombres']:
+                persona.nombres = str(request.data['nombres']).strip()
+            if 'apellidos' in request.data and request.data['apellidos']:
+                persona.apellidos = str(request.data['apellidos']).strip()
+            if 'correo' in request.data:
+                persona.correo = str(request.data['correo']).strip()
+            if 'telefono' in request.data:
+                persona.telefono = str(request.data['telefono']).strip()
+            if 'direccion' in request.data:
+                persona.direccion = str(request.data['direccion']).strip()
+            persona.save()
 
-        elif Aspirante.objects.filter(rut=persona).exists():
-            return Response({
-                "rut": persona.rut,
-                "nombres": persona.nombres,
-                "apellidos": persona.apellidos,
-                "tipo_usuario": "Aspirante"
-            }, status=status.HTTP_200_OK)
+        # Determinar rol y datos operativos
+        bombero = Bombero.objects.filter(rut=persona).first()
+        aspirante = Aspirante.objects.filter(rut=persona).first() if not bombero else None
 
-        else:
-            return Response({"error": "Usuario sin rol definido"}, status=status.HTTP_403_FORBIDDEN)
+        tipo_usuario = "Bombero" if bombero else ("Aspirante" if aspirante else "Personal")
+        rango = bombero.rango if bombero else (tipo_usuario)
+        nivel = bombero.nivel if bombero else None
+        fecha_ingreso = None
+        if bombero and bombero.fecha_ingreso:
+            fecha_ingreso = str(bombero.fecha_ingreso)
+        elif aspirante and aspirante.fecha_ingreso:
+            fecha_ingreso = str(aspirante.fecha_ingreso)
+
+        return Response({
+            "mensaje": "Perfil obtenido correctamente",
+            "rut": persona.rut,
+            "nombres": persona.nombres,
+            "apellidos": persona.apellidos,
+            "nombre": persona.nombres,
+            "apellido": persona.apellidos,
+            "correo": persona.correo,
+            "telefono": persona.telefono,
+            "direccion": persona.direccion,
+            "rango": rango,
+            "nivel": nivel,
+            "fecha_ingreso": fecha_ingreso,
+            "tipo_usuario": tipo_usuario
+        }, status=status.HTTP_200_OK)
 
     except Persona.DoesNotExist:
         return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+@api_view(['PUT', 'POST'])
+def actualizar_perfil(request):
+    """Alias explícito para actualizar datos del perfil personal."""
+    return obtener_perfil(request)
 
 # INICIO DE SESIÓN CON JWT
 @api_view(['POST'])
@@ -522,6 +550,11 @@ def inicio_sesion(request):
                     "rut": persona.rut,
                     "nombre": persona.nombres,
                     "apellido": persona.apellidos,
+                    "nombres": persona.nombres,
+                    "apellidos": persona.apellidos,
+                    "correo": persona.correo,
+                    "telefono": persona.telefono,
+                    "direccion": persona.direccion,
                     "rango": bombero.rango,
                     "nivel": bombero.nivel
                 },
@@ -542,7 +575,12 @@ def inicio_sesion(request):
                     "tipo_usuario": "Aspirante",
                     "rut": persona.rut,
                     "nombre": persona.nombres,
-                    "apellido": persona.apellidos
+                    "apellido": persona.apellidos,
+                    "nombres": persona.nombres,
+                    "apellidos": persona.apellidos,
+                    "correo": persona.correo,
+                    "telefono": persona.telefono,
+                    "direccion": persona.direccion
                 },
                 status=status.HTTP_200_OK
             )
@@ -694,87 +732,193 @@ def cambiar_contraseña(request):
 # SOLICITAR RECUPERACIÓN DE CONTRASEÑA
 @api_view(['POST'])
 def solicitar_recuperacion(request):
-    rut = request.data.get('rut')
     correo = request.data.get('correo')
+    rut = request.data.get('rut')
 
-    if not rut or not correo:
+    if not correo:
         return Response(
-            {"error": "Debe ingresar RUT y correo"},
+            {"error": "Debe ingresar el correo electrónico registrado"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if not validar_rut(rut):
+    correo_limpio = str(correo).strip().lower()
+
+    # Buscar persona por correo (o correo y rut si ambos fueron provistos)
+    personas = Persona.objects.filter(correo__iexact=correo_limpio)
+    if rut:
+        rut_str = str(rut).strip()
+        rut_formateado = formatear_rut(rut_str) if validar_rut(rut_str) else rut_str
+        personas = personas.filter(rut=rut_formateado)
+
+    persona = personas.first()
+
+    if not persona:
         return Response(
-            {"error": "RUT inválido"},
-            status=status.HTTP_400_BAD_REQUEST
+            {"error": "No se encontró ninguna cuenta asociada a este correo electrónico."},
+            status=status.HTTP_404_NOT_FOUND
         )
 
     try:
-        persona = Persona.objects.get(rut=formatear_rut(rut), correo=correo)
-        codigo = str(random.randint(100000, 999999))
+        # Generar código numérico de 6 dígitos
+        codigo = f"{random.randint(100000, 999999)}"
 
+        # Invalidar códigos anteriores no utilizados de esta persona
+        RecuperacionContraseña.objects.filter(persona=persona, usado=False).update(usado=True)
+
+        # Crear nuevo registro usando el modelo RecuperacionContraseña
         RecuperacionContraseña.objects.create(
             persona=persona,
             codigo=codigo
         )
 
-        return Response(
-            {
-                "mensaje": "Código generado correctamente",
-                "codigo": codigo
-            },
-            status=status.HTTP_200_OK
+        # Enviar correo vía API HTTP con Resend o Brevo
+        nombre_destinatario = f"{persona.nombres} {persona.apellidos}".strip()
+        resultado_envio = enviar_codigo_recuperacion(
+            destinatario_correo=persona.correo,
+            nombre_destinatario=nombre_destinatario,
+            codigo=codigo
         )
 
-    except Persona.DoesNotExist:
+        if resultado_envio.get("exito"):
+            return Response(
+                {
+                    "mensaje": f"Se ha enviado un código de verificación de 6 dígitos a {persona.correo}.",
+                    "correo": persona.correo,
+                    "nombre_usuario": nombre_destinatario,
+                    "proveedor": resultado_envio.get("proveedor")
+                },
+                status=status.HTTP_200_OK
+            )
+
+        # Si no hay credenciales configuradas en .env o estamos en entorno de desarrollo/prueba
+        if resultado_envio.get("sin_configurar"):
+            return Response(
+                {
+                    "mensaje": f"Código generado ({codigo}) para {persona.correo}. No se configuraron claves de Resend o Brevo en .env (código impreso en consola del servidor).",
+                    "correo": persona.correo,
+                    "nombre_usuario": nombre_destinatario,
+                    "advertencia_dev": True,
+                    "codigo_dev": codigo
+                },
+                status=status.HTTP_200_OK
+            )
+
+        # Si el envío falló con error de la API
+        error_servicio = resultado_envio.get("error", "Error al procesar el envío de correo")
+        if getattr(settings, 'DEBUG', False):
+            return Response(
+                {
+                    "mensaje": f"Código generado ({codigo}). La API de correo reportó: {error_servicio}",
+                    "correo": persona.correo,
+                    "nombre_usuario": nombre_destinatario,
+                    "advertencia_dev": True,
+                    "codigo_dev": codigo
+                },
+                status=status.HTTP_200_OK
+            )
+
         return Response(
-            {"error": "Los datos no coinciden"},
-            status=status.HTTP_404_NOT_FOUND
+            {"error": f"Error al enviar el correo con el código: {error_servicio}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
+
+    except Exception as e:
+        return Response(
+            {"error": f"Error interno al generar código de recuperación: {str(e)}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
 
 # CAMBIAR CONTRASEÑA RECUPERADA
-@api_view(['PUT'])
+@api_view(['POST', 'PUT'])
 def cambiar_contraseña_recuperada(request):
+    correo = request.data.get('correo')
     rut = request.data.get('rut')
     codigo = request.data.get('codigo')
     nueva_contraseña = request.data.get('nueva_contraseña')
+    confirmar_contraseña = request.data.get('confirmar_contraseña')
 
-    if not rut or not codigo or not nueva_contraseña:
+    if not codigo or not nueva_contraseña:
         return Response(
-            {"error": "Debe completar todos los campos"},
+            {"error": "Debe proporcionar el código de verificación y la nueva contraseña"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if not validar_rut(rut):
+    if not correo and not rut:
         return Response(
-            {"error": "RUT inválido"},
+            {"error": "Debe proporcionar su correo o RUT registrado"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    codigo_limpio = str(codigo).strip()
+    if len(codigo_limpio) != 6 or not codigo_limpio.isdigit():
+        return Response(
+            {"error": "El código debe contener exactamente 6 dígitos numéricos"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if len(nueva_contraseña) < 6:
+        return Response(
+            {"error": "La nueva contraseña debe tener al menos 6 caracteres"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    if confirmar_contraseña is not None and nueva_contraseña != confirmar_contraseña:
+        return Response(
+            {"error": "La nueva contraseña y su confirmación no coinciden"},
             status=status.HTTP_400_BAD_REQUEST
         )
 
     try:
-        persona = Persona.objects.get(rut=formatear_rut(rut))
+        persona = None
+        if correo:
+            correo_limpio = str(correo).strip().lower()
+            persona = Persona.objects.filter(correo__iexact=correo_limpio).first()
+
+        if not persona and rut:
+            rut_str = str(rut).strip()
+            rut_formateado = formatear_rut(rut_str) if validar_rut(rut_str) else rut_str
+            persona = Persona.objects.filter(rut=rut_formateado).first() or Persona.objects.filter(rut=rut_str).first()
+
+        if not persona:
+            return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+
+        # Buscar el último código de recuperación válido y no usado
         recuperacion = RecuperacionContraseña.objects.filter(
             persona=persona,
-            codigo=codigo,
+            codigo=codigo_limpio,
             usado=False
-        ).last()
+        ).order_by('-fecha_creacion').first()
 
         if recuperacion is None:
-            return Response({"error": "Código incorrecto"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "El código de verificación es incorrecto o ya fue utilizado."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         if not recuperacion.valido():
-            return Response({"error": "El código expiró"}, status=status.HTTP_400_BAD_REQUEST)
+            return Response(
+                {"error": "El código de verificación ha expirado (validez de 10 minutos). Solicita uno nuevo."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
+        # Actualizar contraseña con hash seguro (Argon2 según settings)
         persona.contraseña = make_password(nueva_contraseña)
         persona.save()
 
+        # Marcar código como usado para evitar reutilizaciones
         recuperacion.usado = True
         recuperacion.save()
 
-        return Response({"mensaje": "Contraseña cambiada correctamente"}, status=status.HTTP_200_OK)
+        return Response(
+            {"mensaje": "Contraseña restablecida exitosamente. Ya puedes iniciar sesión con tu nueva contraseña."},
+            status=status.HTTP_200_OK
+        )
 
-    except Persona.DoesNotExist:
-        return Response({"error": "Usuario no encontrado"}, status=status.HTTP_404_NOT_FOUND)
+    except Exception as e:
+        return Response(
+            {"error": f"Error interno al restablecer contraseña: {str(e)}"},
+            status=status.HTTP_500_INTERNAL_SERVER_ERROR
+        )
 
 # LISTAR PERSONAL (Bomberos y Aspirantes combinados)
 @api_view(['GET'])
@@ -783,7 +927,7 @@ def listar_personal(request):
         data = []
 
         # 1. Obtener Bomberos oficiales
-        bomberos = Bombero.objects.select_related('rut').all()
+        bomberos = Bombero.objects.select_related('rut').all().order_by('rut__nombres')
         for b in bomberos:
             persona = b.rut
             data.append({
@@ -791,19 +935,21 @@ def listar_personal(request):
                 "nombres": persona.nombres,
                 "apellidos": persona.apellidos,
                 "nombre": f"{persona.nombres} {persona.apellidos}".strip(),
-                "telefono": persona.telefono,
-                "correo": persona.correo,
-                "direccion": persona.direccion,
-                "rango": b.rango,
-                "nivel": b.nivel,
+                "telefono": persona.telefono or "",
+                "correo": persona.correo or "",
+                "direccion": persona.direccion or "",
+                "rango": b.rango or "Bombero",
+                "nivel": b.nivel or "Operativo",
                 "tipo_usuario": "Bombero",
                 "fecha_ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
                 "ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",
-                "estado": "activo" if b.estado else "inactivo"
+                "estado": "activo" if b.estado else "inactivo",
+                "regimen": "5x2",
+                "disponibilidad": "disponible" if b.estado else "libre"
             })
 
         # 2. Obtener Aspirantes (en formación)
-        aspirantes = Aspirante.objects.select_related('rut').all()
+        aspirantes = Aspirante.objects.select_related('rut').all().order_by('rut__nombres')
         for a in aspirantes:
             persona = a.rut
             data.append({
@@ -811,15 +957,17 @@ def listar_personal(request):
                 "nombres": persona.nombres,
                 "apellidos": persona.apellidos,
                 "nombre": f"{persona.nombres} {persona.apellidos}".strip(),
-                "telefono": persona.telefono,
-                "correo": persona.correo,
-                "direccion": persona.direccion,
+                "telefono": persona.telefono or "",
+                "correo": persona.correo or "",
+                "direccion": persona.direccion or "",
                 "rango": "Aspirante",
                 "nivel": "En formación",
                 "tipo_usuario": "Aspirante",
                 "fecha_ingreso": str(a.fecha_ingreso) if a.fecha_ingreso else "",
                 "ingreso": str(a.fecha_ingreso) if a.fecha_ingreso else "",
-                "estado": "activo" if getattr(a, 'estado', True) else "inactivo"
+                "estado": "activo" if getattr(a, 'estado', True) else "inactivo",
+                "regimen": "5x2",
+                "disponibilidad": "disponible" if getattr(a, 'estado', True) else "libre"
             })
 
         return Response(data, status=status.HTTP_200_OK)

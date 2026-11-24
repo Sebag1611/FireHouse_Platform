@@ -4,6 +4,7 @@ import Logo from '../../../../components/ui/Logo'
 import { IconoEscudo } from '../../../../components/ui/Icono'
 import { useSesion } from '../../../privado/context/SesionContext'
 import { formatearRutConGuion } from '../../../../data/formatoChileno'
+import ModalRecuperarContraseña from './ModalRecuperarContraseña'
 import './Acceso.css'
 
 const apiUrl = import.meta.env.VITE_API_URL || 'http://localhost:8000'
@@ -12,7 +13,8 @@ export default function Acceso() {
   const [usuario, setUsuario] = useState('')
   const [clave, setClave] = useState('')
   const [aviso, setAviso] = useState('')
-  const [cargando, setCargando] = useState(false) 
+  const [cargando, setCargando] = useState(false)
+  const [modalRecuperarAbierto, setModalRecuperarAbierto] = useState(false)
 
   const navigate = useNavigate()
   const { iniciarSesion, autenticado, cargando: validandoSesion } = useSesion()
@@ -103,7 +105,13 @@ export default function Acceso() {
               disabled={cargando} 
             />
           </div>
-          <Link to="#" className="acceso__recuperar">¿Olvidaste tu contraseña?</Link>
+          <button 
+            type="button" 
+            className="acceso__recuperar" 
+            onClick={() => setModalRecuperarAbierto(true)}
+          >
+            ¿Olvidaste tu contraseña?
+          </button>
           <button 
             type="submit" 
             className="btn btn-primario" 
@@ -121,6 +129,12 @@ export default function Acceso() {
           <p>La gestión interna, los turnos y la pizarra de material mayor en tiempo real son parte del área privada de la plataforma.</p>
         </div>
       </aside>
+
+      {/* Modal para solicitar código al correo y restablecer contraseña */}
+      <ModalRecuperarContraseña
+        abierta={modalRecuperarAbierto}
+        onCerrar={() => setModalRecuperarAbierto(false)}
+      />
     </section>
   )
 }

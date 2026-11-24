@@ -1,3 +1,110 @@
+/* Resumen institucional del usuario */
+.perfil-resumen {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  padding: 22px 26px;
+  margin-bottom: 22px;
+}
+
+.perfil-resumen__avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  background: rgba(21, 102, 63, 0.18);
+  border: 2px solid var(--verde);
+  color: var(--verde-claro);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.perfil-resumen__info h2 {
+  font-family: var(--display);
+  font-size: 1.4rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  margin: 0 0 8px;
+  color: var(--humo);
+}
+
+.perfil-resumen__badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.perfil-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  font-weight: 600;
+  padding: 4px 10px;
+  border-radius: 20px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.perfil-badge--rut {
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  color: var(--humo);
+}
+
+.perfil-badge--rango {
+  background: rgba(21, 102, 63, 0.2);
+  border: 1px solid rgba(46, 157, 104, 0.35);
+  color: var(--verde-claro);
+}
+
+.perfil-badge--nivel {
+  background: rgba(242, 163, 60, 0.15);
+  border: 1px solid rgba(242, 163, 60, 0.35);
+  color: var(--servicio);
+}
+
+.perfil-badge--ingreso {
+  background: var(--superficie-2);
+  border: 1px solid var(--borde);
+  color: var(--gris);
+}
+
+.perfil__subtitulo-box {
+  font-size: 0.85rem;
+  color: var(--gris-tenue);
+  margin: -6px 0 16px;
+  line-height: 1.4;
+}
+
+.perfil__campo-bloqueado {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.perfil__campo-bloqueado input {
+  width: 100%;
+  background: rgba(0, 0, 0, 0.25) !important;
+  color: var(--gris) !important;
+  cursor: not-allowed;
+  padding-right: 36px;
+}
+
+.perfil__icono-candado {
+  position: absolute;
+  right: 12px;
+  color: var(--gris-tenue);
+  display: flex;
+  align-items: center;
+  pointer-events: none;
+}
+
 .perfil {
   display: flex;
   flex-direction: column;
