@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
-import { turnoActual } from '../../../../data/contenidoPublico'
 import EstadoBadge from '../../../../components/ui/EstadoBadge'
 import EmergenciasResumen from '../../../../components/ui/EmergenciasResumen'
 import {
@@ -15,12 +14,13 @@ import {
 import './Inicio.css'
 
 export default function Inicio() {
-  const API_URL = import.meta.env.VITE_API_URL
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
   
   // Estados para los datos de la base de datos
   const [emergenciasRecientes, setEmergenciasRecientes] = useState([])
   const [listaUnidades, setListaUnidades] = useState([])
   const [noticiasPublicas, setNoticiasPublicas] = useState([])
+  const [guardiaActiva, setGuardiaActiva] = useState(null)
 
   useEffect(() => {
     const cargarDatos = async () => {
@@ -61,6 +61,17 @@ export default function Inicio() {
       } catch (error) {
         console.error("Error al cargar noticias en el inicio:", error)
       }
+
+      // 4. Cargar Turno / Guardia activa desde Django
+      try {
+        const resGuardia = await fetch(`${API_URL}/api/Administracion/guardias/activo/`)
+        if (resGuardia.ok) {
+          const dataGuardia = await resGuardia.json()
+          setGuardiaActiva(dataGuardia)
+        }
+      } catch (error) {
+        console.error("Error al cargar guardia activa en el inicio:", error)
+      }
     }
     
     cargarDatos()
@@ -69,6 +80,25 @@ export default function Inicio() {
   const disponibles = listaUnidades.filter(
     (u) => u.estado && u.estado.toLowerCase() === 'disponible'
   ).length
+
+  const turnoTitulo = guardiaActiva?.activo
+    ? (guardiaActiva.titulo || guardiaActiva.tipo)
+    : 'Sin guardia programada'
+
+  const turnoDetalle = guardiaActiva?.activo
+    ? [
+        guardiaActiva.fecha ? formatearFecha(guardiaActiva.fecha) : '',
+        guardiaActiva.horario || '',
+        guardiaActiva.encargado ? `Encargado: ${guardiaActiva.encargado}` : '',
+        guardiaActiva.cupos > 0 ? `${guardiaActiva.anotados_count}/${guardiaActiva.cupos} bomberos` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ')
+    : 'Consulta o programa las planillas de guardia en el panel interno'
+
+  const turnoEstado = guardiaActiva?.activo
+    ? (guardiaActiva.etiqueta_estado || 'EN SERVICIO')
+    : 'SIN TURNO'
 
   return (
     <>
@@ -121,10 +151,10 @@ export default function Inicio() {
             <span className="turno-banner__rotulo">Turno activo</span>
           </div>
           <div className="turno-banner__centro">
-            <strong>{turnoActual.tipo}</strong>
-            <span>{turnoActual.horario}</span>
+            <strong>{turnoTitulo}</strong>
+            <span>{turnoDetalle}</span>
           </div>
-          <span className="turno-banner__pulso">EN SERVICIO</span>
+          <span className="turno-banner__pulso">{turnoEstado}</span>
         </div>
       </section>
 
@@ -278,12 +308,19 @@ export default function Inicio() {
             </p>
           ) : (
             <div className="noticias-preview">
-              {noticiasPublicas.slice(0, 2).map((n) => (
+              {noticiasPublicas.slice(0, 4).map((n) => (
                 <article className="noticia-mini" key={n.id}>
-                  <span className="noticia-mini__cat">{n.categoria}</span>
-                  <h3>{n.titulo}</h3>
-                  <p>{n.cuerpo || n.resumen}</p>
-                  <time>{formatearFecha(n.fecha)}</time>
+                  {n.foto && (
+                    <div className="noticia-mini__media">
+                      <img src={n.foto} alt={n.titulo} />
+                    </div>
+                  )}
+                  <div className="noticia-mini__contenido">
+                    <span className="noticia-mini__cat">{n.categoria}</span>
+                    <h3>{n.titulo}</h3>
+                    <p>{n.cuerpo || n.resumen}</p>
+                    <time>{formatearFecha(n.fecha)}</time>
+                  </div>
                 </article>
               ))}
             </div>

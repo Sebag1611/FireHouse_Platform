@@ -1,0 +1,304 @@
+/* ============================================================
+   Comunicados y Documentos · Subida, lectura y descarga
+   ============================================================ */
+
+.comunicados-subtitulo-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.comunicados-meta {
+  font-size: 0.78rem;
+  color: var(--gris-tenue);
+}
+
+.comunicados-tipo {
+  display: inline-block;
+  font-family: var(--display);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 3px 9px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--verde) 15%, transparent);
+  color: var(--verde-claro);
+  border: 1px solid color-mix(in srgb, var(--verde-claro) 35%, transparent);
+}
+
+.comunicados-acciones-cell {
+  display: inline-flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+/* ---------- Modal subir / leer documento ---------- */
+.doc-modal-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.75);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.doc-modal {
+  width: 100%;
+  max-width: 620px;
+  max-height: 92vh;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio);
+  display: flex;
+  flex-direction: column;
+  box-shadow: var(--sombra);
+  animation: subir 0.24s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.doc-modal--lector {
+  max-width: 920px;
+  height: 88vh;
+}
+
+.doc-modal--confirm {
+  max-width: 430px;
+  border-top: 4px solid var(--rojo);
+  padding: 28px 24px 24px;
+  text-align: center;
+  align-items: center;
+  position: relative;
+}
+
+.doc-modal__head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 14px;
+  padding: 18px 24px;
+  border-bottom: 1px solid var(--borde);
+}
+
+.doc-modal__head h2 {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 1.2rem;
+  color: var(--humo);
+  margin: 0;
+}
+
+.doc-modal__sub {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.84rem;
+  color: var(--gris-tenue);
+}
+
+.doc-modal__cerrar {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  border-radius: var(--radio-sm);
+  display: grid;
+  place-items: center;
+  color: var(--gris);
+  transition: var(--transicion);
+}
+
+.doc-modal__cerrar:hover {
+  background: var(--carbon-2);
+  color: var(--rojo-claro);
+}
+
+.doc-modal__body {
+  padding: 22px 24px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.doc-modal__body--lector {
+  flex: 1;
+  min-height: 0;
+}
+
+.doc-modal__acciones {
+  display: flex;
+  justify-content: flex-end;
+  gap: 12px;
+  padding: 16px 24px;
+  border-top: 1px solid var(--borde);
+}
+
+.doc-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 22px 16px;
+  border: 1.5px dashed var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--carbon-2);
+  color: var(--gris);
+  cursor: pointer;
+  text-align: center;
+  transition: var(--transicion);
+}
+
+.doc-dropzone:hover {
+  border-color: var(--verde-claro);
+  color: var(--humo);
+}
+
+.doc-dropzone input {
+  display: none;
+}
+
+.doc-dropzone__archivo {
+  color: var(--verde-claro);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.doc-modal__error {
+  color: var(--rojo-claro);
+  font-size: 0.88rem;
+  margin: 0;
+}
+
+/* ---------- Visor interno de documentos ---------- */
+.doc-visor__descripcion {
+  background: var(--carbon-2);
+  border: 1px solid var(--borde);
+  border-left: 3px solid var(--verde-claro);
+  border-radius: var(--radio-sm);
+  padding: 14px 16px;
+  color: var(--humo);
+  font-size: 0.94rem;
+  line-height: 1.55;
+  white-space: pre-wrap;
+}
+
+.doc-visor__contenedor {
+  flex: 1;
+  min-height: 360px;
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--carbon);
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.doc-visor__iframe {
+  width: 100%;
+  height: 100%;
+  min-height: 460px;
+  border: none;
+  background: #fff;
+}
+
+.doc-visor__img {
+  max-width: 100%;
+  max-height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.doc-visor__texto {
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  padding: 18px;
+  overflow: auto;
+  color: var(--humo);
+  font-family: monospace;
+  font-size: 0.88rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.doc-visor__estado {
+  padding: 32px;
+  text-align: center;
+  color: var(--gris-tenue);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+}
+
+/* Confirmación eliminar & Toast */
+.doc-confirm__icono {
+  width: 54px;
+  height: 54px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, var(--rojo) 15%, transparent);
+  color: var(--rojo-claro);
+  border: 1px solid color-mix(in srgb, var(--rojo) 35%, transparent);
+}
+
+.doc-confirm__chip {
+  width: 100%;
+  background: var(--carbon-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  padding: 9px 14px;
+  font-size: 0.9rem;
+  color: var(--humo);
+  margin: 10px 0 12px;
+}
+
+.doc-confirm__desc {
+  font-size: 0.88rem;
+  color: var(--gris-tenue);
+  margin-bottom: 20px;
+}
+
+.doc-confirm__acciones {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.doc-confirm__acciones .btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.doc-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 10000;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  min-width: 280px;
+  padding: 14px 16px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-left: 4px solid var(--disponible);
+  border-radius: var(--radio-sm);
+  box-shadow: var(--sombra);
+  color: var(--humo);
+  font-size: 0.9rem;
+}
+
+.doc-toast--error {
+  border-left-color: var(--rojo-claro);
+}

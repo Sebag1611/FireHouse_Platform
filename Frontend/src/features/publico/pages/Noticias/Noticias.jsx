@@ -29,8 +29,8 @@ export default function Noticias() {
             return cat === 'público' || cat === 'publico'
           })
 
-          // 2. Tomar únicamente las 3 más recientes (las demás quedan guardadas en la BD)
-          setNoticiasPublicas(filtradas.slice(0, 3))
+          // 2. Mostrar todas las noticias públicas (más recientes primero)
+          setNoticiasPublicas(filtradas)
         }
       } catch (error) {
         console.error('Error al cargar noticias públicas:', error)
@@ -72,12 +72,12 @@ export default function Noticias() {
             <>
               {/* Noticia 1: La más reciente (destacada grande) */}
               <article className="noticia-destacada">
-                <div 
-                  className="noticia-destacada__media" 
-                  aria-hidden="true"
-                  style={destacada.foto ? { backgroundImage: `url(${destacada.foto})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
-                >
-                  {!destacada.foto && <span>{destacada.categoria}</span>}
+                <div className="noticia-destacada__media">
+                  {destacada.foto ? (
+                    <img src={destacada.foto} alt={destacada.titulo} className="noticia-media__img" />
+                  ) : (
+                    <span>{destacada.categoria}</span>
+                  )}
                 </div>
                 <div className="noticia-destacada__cuerpo">
                   <span className="noticia-destacada__cat">
@@ -89,16 +89,16 @@ export default function Noticias() {
                 </div>
               </article>
 
-              {/* Noticias 2 y 3: Las siguientes dos en el grid */}
+              {/* Noticias siguientes en el grid */}
               {resto.length > 0 && (
                 <div className="noticias-grid">
                   {resto.map((n) => (
                     <article className="noticia-card" key={n.id}>
-                      <div 
-                        className="noticia-card__media" 
-                        aria-hidden="true"
-                        style={n.foto ? { backgroundImage: `url(${n.foto})`, backgroundSize: 'cover', backgroundPosition: 'center' } : {}}
-                      />
+                      <div className="noticia-card__media">
+                        {n.foto && (
+                          <img src={n.foto} alt={n.titulo} className="noticia-media__img" />
+                        )}
+                      </div>
                       <div className="noticia-card__cuerpo">
                         <span className="noticia-card__cat">{n.categoria}</span>
                         <h3>{n.titulo}</h3>

@@ -1,103 +1,439 @@
-import { useState } from 'react'
-import { planillasTurno } from '../../../../data/personal'
-import { useSesion } from '../../context/SesionContext' 
-import { TENIENTES, getRango } from '../../../../data/roles' 
+import { useState, useEffect, useCallback, useRef } from 'react'
+import { useSesion } from '../../context/SesionContext'
 import {
   IconoCalendario, IconoCheck, IconoOjo, IconoCandado,
   IconoLapiz, IconoPersona, IconoBasura, IconoDescargaPDF,
+  IconoAlerta, IconoCerrar,
 } from '../../../../components/ui/Icono'
 import FormCrearGuardia from './FormCrearGuardia'
+import ModalConfirmacionTurno from './ModalConfirmacionTurno'
 import { descargarTurnoPDF } from './descargarTurnoPDF'
 import '../../estilos-panel.css'
 import './Turnos.css'
 
+function formatearFechaBloque(iso) {
+  if (!iso) return ''
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return iso
+  const txt = d.toLocaleDateString('es-CL', {
+    weekday: 'long',
+    day: '2-digit',
+    month: 'short',
+  })
+  return txt.charAt(0).toUpperCase() + txt.slice(1)
+}
+
+function formatearRangoFechas(inicio, fin) {
+  if (!inicio || !fin) return ''
+  const fmt = (iso) => {
+    const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+    if (Number.isNaN(d.getTime())) return iso
+    return d.toLocaleDateString('es-CL', { day: '2-digit', month: 'short', year: 'numeric' })
+  }
+  return `Del ${fmt(inicio)} al ${fmt(fin)}`
+}
+
 export default function Turnos() {
-  const { rango, tipo, nombreCompleto } = useSesion()
+  const { rut, rango, tipo } = useSesion()
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
   const rangoActual = rango ? rango.toLowerCase() : ''
   const tipoActual = tipo ? tipo.toLowerCase() : ''
 
-  const configuraGlobal = ['capitán', 'capitan', 'director'].includes(rangoActual) || ['capitán', 'capitan', 'director'].includes(tipoActual)
-  const puedeCrearGuardia = ['capitán', 'capitan', 'director', 'teniente'].includes(rangoActual) || ['capitán', 'capitan', 'director', 'teniente'].includes(tipoActual)
-  const puedeMarcar = true 
+  const esMando = ['capitán', 'capitan', 'director', 'directora', 'teniente'].some(
+    (rol) => rangoActual.includes(rol) || tipoActual.includes(rol)
+  )
 
-  const [planillas, setPlanillas] = useState(planillasTurno)
+  const puedeCrearGuardia = esMando
+  const puedeConfigurar = esMando
+  const puedeMarcar = tipoActual !== 'aspirante'
+
+  const [planillas, setPlanillas] = useState([])
+  const [encargados, setEncargados] = useState([])
+  const [cargando, setCargando] = useState(true)
+  const [errorCarga, setErrorCarga] = useState('')
   const [editando, setEditando] = useState(null)
   const [creandoGuardia, setCreandoGuardia] = useState(false)
+  const [procesandoBloque, setProcesandoBloque] = useState(null)
+  const [confirmacion, setConfirmacion] = useState(null)
+  const [procesandoModal, setProcesandoModal] = useState(false)
+  const [toast, setToast] = useState(null)
+  const timerToastRef = useRef(null)
 
-  const puedeConfigurar = (planilla) => configuraGlobal || rangoActual === 'teniente'
+  const mostrarToast = useCallback((mensaje, tipoToast = 'exito') => {
+    if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    setToast({ mensaje, tipo: tipoToast })
+    timerToastRef.current = setTimeout(() => {
+      setToast(null)
+    }, 3500)
+  }, [])
 
-  const crearGuardia = (nuevaPlanilla) => {
-    setPlanillas((prev) => [nuevaPlanilla, ...prev])
-    setCreandoGuardia(false)
+  useEffect(() => {
+    return () => {
+      if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    }
+  }, [])
+
+  const cargarDatos = useCallback(async () => {
+    try {
+      setCargando(true)
+      setErrorCarga('')
+
+      const [resGuardias, resPersonal] = await Promise.allSettled([
+        fetch(`${API_URL}/api/Administracion/guardias/listar/`),
+        fetch(`${API_URL}/api/Administracion/Personal/listar/`),
+      ])
+
+      if (resGuardias.status === 'fulfilled' && resGuardias.value.ok) {
+        const dataGuardias = await resGuardias.value.json()
+        setPlanillas(Array.isArray(dataGuardias) ? dataGuardias : [])
+      } else {
+        setErrorCarga('No se pudieron cargar las planillas de guardia desde el servidor.')
+      }
+
+      if (resPersonal.status === 'fulfilled' && resPersonal.value.ok) {
+        const dataPersonal = await resPersonal.value.json()
+        const tenientesActivos = (Array.isArray(dataPersonal) ? dataPersonal : [])
+          .filter(
+            (p) =>
+              p.tipo_usuario === 'Bombero' &&
+              p.estado !== 'inactivo' &&
+              (p.rango || '').toLowerCase().includes('teniente')
+          )
+          .sort((a, b) => (a.nombre || '').localeCompare(b.nombre || ''))
+        setEncargados(tenientesActivos)
+      }
+    } catch (error) {
+      console.error('Error al cargar turnos:', error)
+      setErrorCarga('Error de conexión con el servidor.')
+    } finally {
+      setCargando(false)
+    }
+  }, [API_URL])
+
+  useEffect(() => {
+    cargarDatos()
+  }, [cargarDatos])
+
+  const crearGuardia = async (payload) => {
+    try {
+      const respuesta = await fetch(`${API_URL}/api/Administracion/guardias/crear/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+      })
+
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        return { ok: false, error: data.error || 'No se pudo crear la guardia.' }
+      }
+
+      if (data.data) {
+        setPlanillas((prev) => [data.data, ...prev])
+      } else {
+        await cargarDatos()
+      }
+      setCreandoGuardia(false)
+      mostrarToast('Planilla de guardia creada correctamente.')
+      return { ok: true }
+    } catch (error) {
+      console.error('Error al crear guardia:', error)
+      return { ok: false, error: 'Error de conexión al guardar la guardia.' }
+    }
   }
 
-  const alternarBloque = (idPlanilla, idBloque) => {
-    if (!puedeMarcar) return
-    setPlanillas((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== idPlanilla) return pl
-        return {
-          ...pl,
-          bloques: pl.bloques.map((b) => {
-            if (b.id !== idBloque) return b
-            const cerrado = b.anotados.length >= b.cupos
-            if (b.inscritoYo) {
-              return {
-                ...b,
-                inscritoYo: false,
-                anotados: b.anotados.filter((n) => n !== nombreCompleto),
+  const ejecutarDesinscripcion = async (idPlanilla, bloque) => {
+    try {
+      setProcesandoModal(true)
+      setProcesandoBloque(bloque.id)
+      const respuesta = await fetch(`${API_URL}/api/Administracion/guardias/desinscribir/`, {
+        method: 'DELETE',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_guardia: bloque.id,
+          rut_bombero: rut,
+        }),
+      })
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        mostrarToast(data.error || 'No se pudo anular la inscripción.', 'error')
+        return
+      }
+
+      setPlanillas((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== idPlanilla) return pl
+          return {
+            ...pl,
+            bloques: pl.bloques.map((b) =>
+              b.id === bloque.id
+                ? { ...b, anotados: data.anotados || [], estado: data.estado || b.estado }
+                : b
+            ),
+          }
+        })
+      )
+      setConfirmacion(null)
+      mostrarToast('Inscripción en el bloque anulada correctamente.')
+    } catch (error) {
+      console.error('Error al desinscribirse de guardia:', error)
+      mostrarToast('Error de conexión al anular la inscripción.', 'error')
+    } finally {
+      setProcesandoBloque(null)
+      setProcesandoModal(false)
+    }
+  }
+
+  const alternarBloque = async (idPlanilla, bloque) => {
+    if (!puedeMarcar || procesandoBloque === bloque.id) return
+
+    const anotados = bloque.anotados || []
+    const inscritoYo = anotados.some((a) => a.rut === rut)
+    const cerrado = bloque.estado === 'CERRADA' || anotados.length >= bloque.cupos
+
+    if (inscritoYo) {
+      setConfirmacion({
+        variante: 'desinscribir',
+        titulo: '¿Anular tu turno de guardia?',
+        subtitulo: `${formatearFechaBloque(bloque.fecha)} · ${bloque.horario}`,
+        detalle: 'Se liberará tu cupo en este bloque para que otro voluntario pueda cubrirlo.',
+        textoConfirmar: 'Sí, anular turno',
+        textoCancelar: 'Mantener turno',
+        onConfirmar: () => ejecutarDesinscripcion(idPlanilla, bloque),
+      })
+      return
+    }
+
+    if (cerrado) return
+
+    try {
+      setProcesandoBloque(bloque.id)
+      const respuesta = await fetch(`${API_URL}/api/Administracion/guardias/inscribir/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_guardia: bloque.id,
+          rut_bombero: rut,
+        }),
+      })
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        mostrarToast(data.error || 'No se pudo registrar la inscripción.', 'error')
+        return
+      }
+
+      setPlanillas((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== idPlanilla) return pl
+          return {
+            ...pl,
+            bloques: pl.bloques.map((b) =>
+              b.id === bloque.id
+                ? { ...b, anotados: data.anotados || [], estado: data.estado || b.estado }
+                : b
+            ),
+          }
+        })
+      )
+      mostrarToast(`Turno confirmado: ${formatearFechaBloque(bloque.fecha)} (${bloque.horario}).`)
+    } catch (error) {
+      console.error('Error al inscribirse en guardia:', error)
+      mostrarToast('Error de conexión al registrar tu turno.', 'error')
+    } finally {
+      setProcesandoBloque(null)
+    }
+  }
+
+  const cambiarEncargado = async (idPlanilla, nuevoEncargadoRut) => {
+    try {
+      const respuesta = await fetch(`${API_URL}/api/Administracion/guardias/${idPlanilla}/encargado/`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rut_solicitante: rut,
+          encargado_rut: nuevoEncargadoRut,
+        }),
+      })
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        mostrarToast(data.error || 'No se pudo actualizar el encargado.', 'error')
+        return
+      }
+
+      setPlanillas((prev) =>
+        prev.map((pl) =>
+          pl.id === idPlanilla
+            ? {
+                ...pl,
+                encargado_rut: nuevoEncargadoRut,
+                encargado: data.encargado || pl.encargado,
               }
-            }
-            if (cerrado) return b
-            return { ...b, inscritoYo: true, anotados: [...b.anotados, nombreCompleto] }
-          }),
-        }
+            : pl
+        )
+      )
+      mostrarToast('Encargado de turno actualizado.')
+    } catch (error) {
+      console.error('Error al cambiar encargado:', error)
+      mostrarToast('Error de conexión al actualizar el encargado.', 'error')
+    }
+  }
+
+  const guardarBloque = async (idPlanilla, idBloque, cambios) => {
+    try {
+      const respuesta = await fetch(`${API_URL}/api/Administracion/guardias/bloque/${idBloque}/editar/`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          rut_solicitante: rut,
+          ...cambios,
+        }),
       })
-    )
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        mostrarToast(data.error || 'No se pudo actualizar el bloque.', 'error')
+        return
+      }
+
+      setPlanillas((prev) =>
+        prev.map((pl) => {
+          if (pl.id !== idPlanilla) return pl
+          return {
+            ...pl,
+            bloques: pl.bloques.map((b) =>
+              b.id === idBloque
+                ? {
+                    ...b,
+                    fecha: data.fecha || b.fecha,
+                    hora_inicio: data.hora_inicio || b.hora_inicio,
+                    hora_fin: data.hora_fin || b.hora_fin,
+                    horario: data.horario || b.horario,
+                    cupos: data.cupos ?? b.cupos,
+                    estado: data.estado || b.estado,
+                  }
+                : b
+            ),
+          }
+        })
+      )
+      setEditando(null)
+      mostrarToast('Bloque actualizado correctamente.')
+    } catch (error) {
+      console.error('Error al editar bloque:', error)
+      mostrarToast('Error de conexión al guardar cambios del bloque.', 'error')
+    }
   }
 
-  const cambiarEncargado = (idPlanilla, nuevoEncargado) => {
-    setPlanillas((prev) => prev.map((pl) => pl.id === idPlanilla ? { ...pl, encargado: nuevoEncargado } : pl))
+  const ejecutarEliminarPlanilla = async (idPlanilla) => {
+    try {
+      setProcesandoModal(true)
+      const respuesta = await fetch(
+        `${API_URL}/api/Administracion/guardias/${idPlanilla}/eliminar/?rut=${encodeURIComponent(rut)}`,
+        { method: 'DELETE' }
+      )
+      if (!respuesta.ok) {
+        const data = await respuesta.json().catch(() => ({}))
+        mostrarToast(data.error || 'No se pudo eliminar la planilla.', 'error')
+        return
+      }
+      setPlanillas((prev) => prev.filter((pl) => pl.id !== idPlanilla))
+      setConfirmacion(null)
+      mostrarToast('Planilla de guardia eliminada.')
+    } catch (error) {
+      console.error('Error al eliminar planilla:', error)
+      mostrarToast('Error de conexión al eliminar la planilla.', 'error')
+    } finally {
+      setProcesandoModal(false)
+    }
   }
 
-  const guardarBloque = (idPlanilla, idBloque, cambios) => {
-    setPlanillas((prev) =>
-      prev.map((pl) => {
-        if (pl.id !== idPlanilla) return pl
-        return { ...pl, bloques: pl.bloques.map((b) => b.id === idBloque ? { ...b, ...cambios } : b) }
-      })
-    )
-    setEditando(null)
+  const eliminarPlanilla = (planilla) => {
+    setConfirmacion({
+      variante: 'eliminar',
+      titulo: '¿Eliminar planilla de guardia?',
+      subtitulo: `${planilla.titulo} · ${formatearRangoFechas(planilla.fecha_inicio, planilla.fecha_fin)}`,
+      detalle: 'Se eliminarán todos sus bloques, inscripciones y tareas de forma permanente.',
+      textoConfirmar: 'Sí, eliminar turno',
+      textoCancelar: 'Cancelar',
+      onConfirmar: () => ejecutarEliminarPlanilla(planilla.id),
+    })
   }
 
-  const eliminarPlanilla = (idPlanilla) => {
-    if (!window.confirm('¿Eliminar este turno completo? Esta acción no se puede deshacer.')) return
-    setPlanillas((prev) => prev.filter((pl) => pl.id !== idPlanilla))
+  const ejecutarEliminarBloque = async (idPlanilla, idBloque) => {
+    try {
+      setProcesandoModal(true)
+      const respuesta = await fetch(
+        `${API_URL}/api/Administracion/guardias/bloque/${idBloque}/eliminar/?rut=${encodeURIComponent(rut)}`,
+        { method: 'DELETE' }
+      )
+      if (!respuesta.ok) {
+        const data = await respuesta.json().catch(() => ({}))
+        mostrarToast(data.error || 'No se pudo eliminar el bloque.', 'error')
+        return
+      }
+      setPlanillas((prev) =>
+        prev.map((pl) =>
+          pl.id === idPlanilla
+            ? { ...pl, bloques: pl.bloques.filter((b) => b.id !== idBloque) }
+            : pl
+        )
+      )
+      setConfirmacion(null)
+      mostrarToast('Bloque eliminado correctamente.')
+    } catch (error) {
+      console.error('Error al eliminar bloque:', error)
+      mostrarToast('Error de conexión al eliminar el bloque.', 'error')
+    } finally {
+      setProcesandoModal(false)
+    }
   }
 
-  const eliminarBloque = (idPlanilla, idBloque) => {
-    setPlanillas((prev) =>
-      prev.map((pl) => pl.id === idPlanilla ? { ...pl, bloques: pl.bloques.filter((b) => b.id !== idBloque) } : pl)
-    )
+  const eliminarBloque = (idPlanilla, bloque) => {
+    setConfirmacion({
+      variante: 'eliminar',
+      titulo: '¿Eliminar este bloque?',
+      subtitulo: `${formatearFechaBloque(bloque.fecha)} · ${bloque.horario}`,
+      detalle: 'Se quitará este bloque y las inscripciones asociadas de la planilla.',
+      textoConfirmar: 'Sí, eliminar bloque',
+      textoCancelar: 'Cancelar',
+      onConfirmar: () => ejecutarEliminarBloque(idPlanilla, bloque.id),
+    })
   }
 
-  const eliminarTarea = (idPlanilla, indiceTarea) => {
-    setPlanillas((prev) =>
-      prev.map((pl) => pl.id === idPlanilla ? { ...pl, tareas: pl.tareas.filter((_, i) => i !== indiceTarea) } : pl)
-    )
+  const eliminarTarea = async (idPlanilla, tarea) => {
+    try {
+      const respuesta = await fetch(
+        `${API_URL}/api/Administracion/guardias/tarea/${tarea.id}/eliminar/?rut=${encodeURIComponent(rut)}`,
+        { method: 'DELETE' }
+      )
+      if (!respuesta.ok) {
+        const data = await respuesta.json().catch(() => ({}))
+        mostrarToast(data.error || 'No se pudo eliminar la tarea.', 'error')
+        return
+      }
+      setPlanillas((prev) =>
+        prev.map((pl) =>
+          pl.id === idPlanilla
+            ? { ...pl, tareas: pl.tareas.filter((t) => t.id !== tarea.id) }
+            : pl
+        )
+      )
+      mostrarToast('Tarea eliminada.')
+    } catch (error) {
+      console.error('Error al eliminar tarea:', error)
+      mostrarToast('Error de conexión al eliminar la tarea.', 'error')
+    }
   }
 
   const descargarPDF = (planilla) => {
-    const encargado = getRango(planilla.encargado)
-    descargarTurnoPDF(planilla, encargado)
+    if (!puedeConfigurar) return
+    descargarTurnoPDF(planilla, planilla.encargado)
   }
 
   return (
     <>
       <div className="vista-head">
-        <h1>Turnos</h1>
-        <p>Planillas de asistencia semanal. La asignación de turnos rota cada semana entre los tenientes.</p>
+        <h1>Turnos y Guardias</h1>
+        <p>Planillas de toma de guardias conectadas en tiempo real. Selecciona los bloques disponibles para cubrir tu turno.</p>
       </div>
 
       {puedeCrearGuardia && (
@@ -120,149 +456,258 @@ export default function Turnos() {
         </div>
       )}
 
-      {planillas.map((pl) => {
-        const encargado = getRango(pl.encargado)
-        const puedeEditar = puedeConfigurar(pl)
-        return (
-          <section className="planilla" key={pl.id}>
-            <header className="planilla__head">
-              <div>
-                <h2>{pl.titulo}</h2>
-                <span className="planilla__sub"><IconoCalendario width={14} /> {pl.subtitulo}</span>
-              </div>
-              <span className={`planilla__tag planilla__tag--${pl.tipo}`}>
-                {pl.tipo === 'nocturno' ? 'Nocturno' : 'Diurno'}
-              </span>
-            </header>
+      {errorCarga && (
+        <div className="panel-box" style={{ color: 'var(--rojo-claro)' }}>
+          {errorCarga}
+        </div>
+      )}
 
-            <div className="planilla__acciones">
-              <button className="btn-mini" onClick={() => descargarPDF(pl)} title="Descargar turno como PDF">
-                <IconoDescargaPDF width={14} /> Descargar PDF
-              </button>
-              {puedeEditar && (
-                <button className="btn-mini btn-mini--peligro" onClick={() => eliminarPlanilla(pl.id)} title="Eliminar turno">
-                  <IconoBasura width={14} /> Eliminar turno
-                </button>
+      {cargando ? (
+        <div className="panel-box">Cargando planillas de guardia...</div>
+      ) : planillas.length === 0 ? (
+        <div className="panel-box">
+          No hay planillas de guardia registradas en este momento.
+        </div>
+      ) : (
+        planillas.map((pl) => {
+          const subtitulo = formatearRangoFechas(pl.fecha_inicio, pl.fecha_fin)
+          const encargadoRutActual = pl.encargado_rut || pl.encargado?.rut || ''
+          const encargadoTexto = pl.encargado
+            ? `${pl.encargado.rango ? `${pl.encargado.rango} · ` : ''}${pl.encargado.nombre}`
+            : 'Sin asignar'
+
+          return (
+            <section className="planilla" key={pl.id}>
+              <header className="planilla__head">
+                <div>
+                  <h2>{pl.titulo}</h2>
+                  <span className="planilla__sub"><IconoCalendario width={14} /> {subtitulo}</span>
+                </div>
+                <span className={`planilla__tag planilla__tag--${pl.tipo}`}>
+                  {pl.tipo === 'nocturno' ? 'Nocturno' : 'Diurno'}
+                </span>
+              </header>
+
+              {puedeConfigurar && (
+                <div className="planilla__acciones">
+                  <button className="btn-mini" onClick={() => descargarPDF(pl)} title="Descargar turno como PDF">
+                    <IconoDescargaPDF width={14} /> Descargar PDF
+                  </button>
+                  <button className="btn-mini btn-mini--peligro" onClick={() => eliminarPlanilla(pl)} title="Eliminar turno">
+                    <IconoBasura width={14} /> Eliminar turno
+                  </button>
+                </div>
               )}
-            </div>
 
-            {pl.plazo && <p className="planilla__plazo">{pl.plazo}</p>}
+              {pl.descripcion && <p className="planilla__plazo">{pl.descripcion}</p>}
 
-            <div className="planilla__encargado">
-              <span className="planilla__encargado-rotulo"><IconoPersona width={15} /> Encargado de turno</span>
-              {puedeEditar ? (
-                <select value={pl.encargado} onChange={(e) => cambiarEncargado(pl.id, e.target.value)} className="planilla__encargado-select">
-                  {TENIENTES.map((t) => (
-                    <option key={t.id} value={t.id}>{t.numero} · {t.persona}</option>
-                  ))}
-                </select>
-              ) : (
-                <strong className="planilla__encargado-nombre">{encargado.numero} · {encargado.persona}</strong>
-              )}
-            </div>
-
-            {pl.tareas && pl.tareas.length > 0 && (
-              <div className="planilla__tareas">
-                <span className="planilla__tareas-rotulo"><IconoCheck width={14} /> Tareas de la guardia</span>
-                <ul>
-                  {pl.tareas.map((t, i) => (
-                    <li key={i}>
-                      <span>{t}</span>
-                      {puedeEditar && (
-                        <button className="planilla__tarea-quitar" onClick={() => eliminarTarea(pl.id, i)} aria-label="Eliminar tarea">
-                          <IconoBasura width={13} />
-                        </button>
-                      )}
-                    </li>
-                  ))}
-                </ul>
+              <div className="planilla__encargado">
+                <span className="planilla__encargado-rotulo"><IconoPersona width={15} /> Encargado de turno</span>
+                {puedeConfigurar && encargados.length > 0 ? (
+                  <select
+                    value={encargados.some((enc) => enc.rut === encargadoRutActual) ? encargadoRutActual : ''}
+                    onChange={(e) => e.target.value && cambiarEncargado(pl.id, e.target.value)}
+                    className="planilla__encargado-select"
+                  >
+                    {!encargados.some((enc) => enc.rut === encargadoRutActual) && (
+                      <option value="">Seleccionar teniente...</option>
+                    )}
+                    {encargados.map((enc) => (
+                      <option key={enc.rut} value={enc.rut}>{enc.rango} · {enc.nombre}</option>
+                    ))}
+                  </select>
+                ) : (
+                  <strong className="planilla__encargado-nombre">{encargadoTexto}</strong>
+                )}
               </div>
-            )}
 
-            <ul className="bloques">
-              {pl.bloques.map((b) => {
-                const anotados = b.anotados.length
-                const cerrado = anotados >= b.cupos
-                const porcentaje = Math.round((anotados / b.cupos) * 100)
-                const enEdicion = editando && editando.planillaId === pl.id && editando.bloqueId === b.id
+              {pl.tareas && pl.tareas.length > 0 && (
+                <div className="planilla__tareas">
+                  <span className="planilla__tareas-rotulo"><IconoCheck width={14} /> Tareas de la guardia</span>
+                  <ul>
+                    {pl.tareas.map((t) => (
+                      <li key={t.id}>
+                        <span>{t.texto}</span>
+                        {puedeConfigurar && (
+                          <button
+                            className="planilla__tarea-quitar"
+                            onClick={() => eliminarTarea(pl.id, t)}
+                            aria-label="Eliminar tarea"
+                          >
+                            <IconoBasura width={13} />
+                          </button>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
 
-                if (enEdicion) {
+              <ul className="bloques">
+                {(pl.bloques || []).map((b) => {
+                  const listaAnotados = b.anotados || []
+                  const anotados = listaAnotados.length
+                  const inscritoYo = listaAnotados.some((a) => a.rut === rut)
+                  const cerrado = b.estado === 'CERRADA' || anotados >= b.cupos
+                  const porcentaje = b.cupos > 0 ? Math.min(Math.round((anotados / b.cupos) * 100), 100) : 0
+                  const enEdicion = editando && editando.planillaId === pl.id && editando.bloqueId === b.id
+                  const interactivo = puedeMarcar && (!cerrado || inscritoYo)
+
+                  if (enEdicion) {
+                    return (
+                      <li key={b.id} className="bloque bloque--editando">
+                        <FormEdicionBloque
+                          bloque={b}
+                          onGuardar={(cambios) => guardarBloque(pl.id, b.id, cambios)}
+                          onCancelar={() => setEditando(null)}
+                        />
+                      </li>
+                    )
+                  }
+
                   return (
-                    <li key={b.id} className="bloque bloque--editando">
-                      <FormEdicionBloque bloque={b} onGuardar={(cambios) => guardarBloque(pl.id, b.id, cambios)} onCancelar={() => setEditando(null)} />
+                    <li
+                      key={b.id}
+                      className={`bloque ${inscritoYo ? 'bloque--mio' : ''} ${cerrado ? 'bloque--cerrado' : ''} ${interactivo ? 'bloque--marcable' : ''}`}
+                      onClick={() => interactivo && alternarBloque(pl.id, b)}
+                      role={interactivo ? 'button' : undefined}
+                      tabIndex={interactivo ? 0 : undefined}
+                      onKeyDown={(e) => interactivo && e.key === 'Enter' && alternarBloque(pl.id, b)}
+                    >
+                      <span className="bloque__check">
+                        {inscritoYo ? <IconoCheck width={15} /> : cerrado ? <IconoCandado width={14} /> : <i />}
+                      </span>
+                      <div className="bloque__info">
+                        <div className="bloque__titulo">
+                          <span className="bloque__dia">{formatearFechaBloque(b.fecha)}</span>
+                          <span className="bloque__horario">{b.horario}</span>
+                          {inscritoYo && <span className="bloque__mio-tag">Tu turno</span>}
+                          {cerrado && <span className="bloque__cerrado-tag">Completo</span>}
+                        </div>
+                        <div className="bloque__barra">
+                          <div className={`bloque__relleno ${cerrado ? 'bloque__relleno--lleno' : ''}`} style={{ width: `${porcentaje}%` }} />
+                        </div>
+                        {cerrado && (
+                          <ul className="bloque__seleccionados">
+                            {listaAnotados.slice(0, b.cupos).map((a) => (
+                              <li key={a.rut}><IconoCheck width={12} /> {a.nombre}</li>
+                            ))}
+                          </ul>
+                        )}
+                      </div>
+                      <span className="bloque__conteo">{anotados}/{b.cupos}</span>
+                      {puedeConfigurar && (
+                        <span className="bloque__acciones">
+                          <button
+                            className="bloque__editar"
+                            onClick={(e) => { e.stopPropagation(); setEditando({ planillaId: pl.id, bloqueId: b.id }) }}
+                            aria-label="Editar bloque"
+                            title="Editar fecha, horario y cupos"
+                          >
+                            <IconoLapiz width={15} />
+                          </button>
+                          <button
+                            className="bloque__eliminar"
+                            onClick={(e) => { e.stopPropagation(); eliminarBloque(pl.id, b) }}
+                            aria-label="Eliminar bloque"
+                            title="Eliminar este bloque"
+                          >
+                            <IconoBasura width={15} />
+                          </button>
+                        </span>
+                      )}
                     </li>
                   )
-                }
-
-                return (
-                  <li
-                    key={b.id}
-                    className={`bloque ${b.inscritoYo ? 'bloque--mio' : ''} ${cerrado ? 'bloque--cerrado' : ''} ${puedeMarcar && !cerrado ? 'bloque--marcable' : ''}`}
-                    onClick={() => !cerrado && alternarBloque(pl.id, b.id)}
-                    role={puedeMarcar && !cerrado ? 'button' : undefined}
-                    tabIndex={puedeMarcar && !cerrado ? 0 : undefined}
-                    onKeyDown={(e) => puedeMarcar && !cerrado && e.key === 'Enter' && alternarBloque(pl.id, b.id)}
-                  >
-                    <span className="bloque__check">
-                      {cerrado ? <IconoCandado width={14} /> : b.inscritoYo ? <IconoCheck width={15} /> : <i />}
-                    </span>
-                    <div className="bloque__info">
-                      <div className="bloque__titulo">
-                        <span className="bloque__dia">{b.dia}</span>
-                        <span className="bloque__horario">{b.horario}</span>
-                        {cerrado && <span className="bloque__cerrado-tag">Completo</span>}
-                      </div>
-                      <div className="bloque__barra">
-                        <div className={`bloque__relleno ${cerrado ? 'bloque__relleno--lleno' : ''}`} style={{ width: `${porcentaje}%` }} />
-                      </div>
-                      {cerrado && (
-                        <ul className="bloque__seleccionados">
-                          {b.anotados.slice(0, b.cupos).map((n, idx) => (
-                            <li key={idx}><IconoCheck width={12} /> {n}</li>
-                          ))}
-                        </ul>
-                      )}
-                    </div>
-                    <span className="bloque__conteo">{anotados}/{b.cupos}</span>
-                    {puedeEditar && (
-                      <span className="bloque__acciones">
-                        <button className="bloque__editar" onClick={(e) => { e.stopPropagation(); setEditando({ planillaId: pl.id, bloqueId: b.id }) }} aria-label="Editar bloque" title="Editar cupos y horario">
-                          <IconoLapiz width={15} />
-                        </button>
-                        <button className="bloque__eliminar" onClick={(e) => { e.stopPropagation(); eliminarBloque(pl.id, b.id) }} aria-label="Eliminar bloque" title="Eliminar este bloque">
-                          <IconoBasura width={15} />
-                        </button>
-                      </span>
-                    )}
-                  </li>
-                )
-              })}
-            </ul>
-          </section>
-        )
-      })}
+                })}
+              </ul>
+            </section>
+          )
+        })
+      )}
 
       {creandoGuardia && (
-        <FormCrearGuardia rangoActual={rangoActual} onCrear={crearGuardia} onCerrar={() => setCreandoGuardia(false)} />
+        <FormCrearGuardia
+          rutActual={rut}
+          encargados={encargados}
+          onCrear={crearGuardia}
+          onCerrar={() => setCreandoGuardia(false)}
+        />
+      )}
+
+      <ModalConfirmacionTurno
+        abierta={Boolean(confirmacion)}
+        variante={confirmacion?.variante}
+        titulo={confirmacion?.titulo}
+        subtitulo={confirmacion?.subtitulo}
+        detalle={confirmacion?.detalle}
+        textoConfirmar={confirmacion?.textoConfirmar}
+        textoCancelar={confirmacion?.textoCancelar}
+        procesando={procesandoModal}
+        onConfirmar={confirmacion?.onConfirmar}
+        onCancelar={() => !procesandoModal && setConfirmacion(null)}
+      />
+
+      {toast && (
+        <div className={`turno-toast ${toast.tipo === 'error' ? 'turno-toast--error' : ''}`} role="status">
+          <span className="turno-toast__icono">
+            {toast.tipo === 'error' ? <IconoAlerta width={20} /> : <IconoCheck width={20} />}
+          </span>
+          <span className="turno-toast__texto">{toast.mensaje}</span>
+          <button
+            type="button"
+            className="turno-toast__cerrar"
+            onClick={() => setToast(null)}
+            aria-label="Cerrar notificación"
+          >
+            <IconoCerrar width={15} />
+          </button>
+        </div>
       )}
     </>
   )
 }
 
 function FormEdicionBloque({ bloque, onGuardar, onCancelar }) {
+  const [fecha, setFecha] = useState(bloque.fecha || '')
+  const [horaInicio, setHoraInicio] = useState(bloque.hora_inicio || '09:30')
+  const [horaFin, setHoraFin] = useState(bloque.hora_fin || '13:30')
   const [cupos, setCupos] = useState(bloque.cupos)
-  const [horario, setHorario] = useState(bloque.horario)
+  const minCupos = Math.max(1, (bloque.anotados || []).length)
 
   return (
     <div className="edicion-bloque">
       <div className="edicion-bloque__campos">
-        <label>Día<input value={bloque.dia} disabled /></label>
-        <label>Horario<input value={horario} onChange={(e) => setHorario(e.target.value)} placeholder="09:30 a 13:30" /></label>
-        <label>Cupos<input type="number" min={bloque.anotados.length} value={cupos} onChange={(e) => setCupos(Number(e.target.value))} /></label>
+        <label>
+          Fecha
+          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+        </label>
+        <label>
+          Hora inicio
+          <input type="time" value={horaInicio} onChange={(e) => setHoraInicio(e.target.value)} />
+        </label>
+        <label>
+          Hora término
+          <input type="time" value={horaFin} onChange={(e) => setHoraFin(e.target.value)} />
+        </label>
+        <label>
+          Cupos
+          <input
+            type="number"
+            min={minCupos}
+            value={cupos}
+            onChange={(e) => setCupos(Number(e.target.value))}
+          />
+        </label>
       </div>
       <div className="edicion-bloque__acciones">
-        <button className="btn-mini" onClick={onCancelar}>Cancelar</button>
-        <button className="btn-mini btn-mini--primario" onClick={() => onGuardar({ cupos, horario })}>Guardar</button>
+        <button type="button" className="btn-mini" onClick={onCancelar}>Cancelar</button>
+        <button
+          type="button"
+          className="btn-mini btn-mini--primario"
+          onClick={() => onGuardar({ fecha, hora_inicio: horaInicio, hora_fin: horaFin, cupos })}
+        >
+          Guardar
+        </button>
       </div>
     </div>
   )

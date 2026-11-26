@@ -183,6 +183,68 @@
   border-top: 1px solid var(--borde);
 }
 
+.noticia-card__cat {
+  display: inline-block;
+  font-family: var(--display);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--verde-claro);
+  margin-bottom: 4px;
+}
+
+.noticia-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 20px 16px;
+  border: 1.5px dashed var(--borde);
+  border-radius: var(--radio-sm);
+  background: var(--carbon-2);
+  color: var(--gris);
+  cursor: pointer;
+  text-align: center;
+  text-transform: none;
+  letter-spacing: normal;
+  font-size: 0.9rem;
+  transition: var(--transicion);
+}
+
+.noticia-dropzone:hover {
+  border-color: var(--verde-claro);
+  color: var(--humo);
+}
+
+.noticia-dropzone input {
+  display: none;
+}
+
+.noticia-preview {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 10px;
+  background: var(--carbon-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+}
+
+.noticia-preview img {
+  width: 100%;
+  max-height: 220px;
+  object-fit: cover;
+  border-radius: var(--radio-sm);
+}
+
+.noticia-preview__acciones {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
 @media (max-width: 560px) {
   .noticia-card {
     flex-direction: column;

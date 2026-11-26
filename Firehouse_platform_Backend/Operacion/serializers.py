@@ -55,15 +55,38 @@ class TripulacionSerializer(serializers.ModelSerializer):
 class CursoSerializer(serializers.ModelSerializer):
     # Creamos un campo extra para enviar el listado de nombres de los inscritos
     inscritos = serializers.SerializerMethodField()
+    oficial_nombre = serializers.SerializerMethodField()
+    oficial_rango = serializers.SerializerMethodField()
 
     class Meta:
         model = Curso
-        fields = ['id_curso', 'nombre', 'oficial_a_cargo', 'fecha', 'cupos', 'estado', 'inscritos']
+        fields = [
+            'id_curso',
+            'nombre',
+            'oficial_a_cargo',
+            'oficial_nombre',
+            'oficial_rango',
+            'fecha',
+            'cupos',
+            'estado',
+            'inscritos',
+        ]
 
     def get_inscritos(self, obj):
         # Esto busca todos los bomberos inscritos en este curso específico
         # Asume que tu modelo Bombero tiene un campo que lo identifica (ej: __str__ o 'nombre')
         return [inscripcion.bombero.__str__() for inscripcion in obj.inscritos.all()]
+
+    def get_oficial_nombre(self, obj):
+        if obj.oficial_a_cargo and obj.oficial_a_cargo.rut:
+            persona = obj.oficial_a_cargo.rut
+            return f"{persona.nombres} {persona.apellidos}".strip()
+        return ""
+
+    def get_oficial_rango(self, obj):
+        if obj.oficial_a_cargo:
+            return obj.oficial_a_cargo.rango or ""
+        return ""
 
 class MaterialMayorMapaSerializer(serializers.ModelSerializer):
     # coerce_to_string=False: devuelve numeros (-33.45) y no textos ("-33.450000"),

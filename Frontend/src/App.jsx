@@ -34,7 +34,7 @@ export default function App() {
         
         <Route path={ROUTES.PANEL_CURSOS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero']}><Cursos /></RutaProtegida></LayoutPrivado>} />
         
-        <Route path={ROUTES.PANEL_COMUNICADOS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero']}><Comunicados /></RutaProtegida></LayoutPrivado>} />
+        <Route path={ROUTES.PANEL_COMUNICADOS} element={<LayoutPrivado><RutaProtegida><Comunicados /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_NOTICIAS} element={<LayoutPrivado><RutaProtegida rolesPermitidos={['capitán', 'capitan', 'director', 'teniente', 'bombero', 'secretaria', 'aspirante']}><NoticiasInternas /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_ASISTENCIAS} element={<LayoutPrivado><RutaProtegida><Asistencias /></RutaProtegida></LayoutPrivado>} />
         <Route path={ROUTES.PANEL_EMERGENCIAS} element={<LayoutPrivado><RutaProtegida><Emergencias /></RutaProtegida></LayoutPrivado>} />

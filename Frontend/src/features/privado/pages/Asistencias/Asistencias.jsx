@@ -24,6 +24,7 @@ export default function Asistencias() {
   const [asistencias, setAsistencias] = useState([])
   const [personalBD, setPersonalBD] = useState([])
   const [cargando, setCargando] = useState(true)
+  const [errorCarga, setErrorCarga] = useState(null)
 
   // 1. Verificación estricta de oficialidad:
   // Se corrobora contra la base de datos real de personal y contra la sesión activa.
@@ -96,31 +97,56 @@ export default function Asistencias() {
 
   // 1. CARGAR DATOS DESDE LA BASE DE DATOS REAL (FETCH)
   const cargarDatos = async () => {
+    setCargando(true)
+    setErrorCarga(null)
+    const controller = new AbortController()
+    const timeoutId = setTimeout(() => controller.abort(), 12000)
+
     try {
       const [resAsistencias, resPersonal] = await Promise.allSettled([
-        fetch(`${API_URL}/api/Operacion/asistencias/listar/`),
-        fetch(`${API_URL}/api/Administracion/Personal/listar/`)
+        fetch(`${API_URL}/api/Operacion/asistencias/listar/`, { signal: controller.signal }),
+        fetch(`${API_URL}/api/Administracion/Personal/listar/`, { signal: controller.signal })
       ])
+      clearTimeout(timeoutId)
+
+      let falloAsistencias = false
+      let falloPersonal = false
 
       if (resAsistencias.status === 'fulfilled' && resAsistencias.value.ok) {
-        const dataA = await resAsistencias.value.json()
+        const dataA = await resAsistencias.value.json().catch(() => [])
         if (Array.isArray(dataA)) {
           setAsistencias(dataA)
         }
+      } else {
+        falloAsistencias = true
+        console.warn('No se pudo cargar asistencias:', resAsistencias)
       }
 
       if (resPersonal.status === 'fulfilled' && resPersonal.value.ok) {
-        const dataP = await resPersonal.value.json()
+        const dataP = await resPersonal.value.json().catch(() => [])
         if (Array.isArray(dataP)) {
           setPersonalBD(dataP)
           if (puedeGestionar && !bomberoKpiSeleccionado && dataP.length > 0) {
             setBomberoKpiSeleccionado(dataP[0].rut || dataP[0].nombre)
           }
         }
+      } else {
+        falloPersonal = true
+        console.warn('No se pudo cargar personal:', resPersonal)
+      }
+
+      if (falloAsistencias && falloPersonal) {
+        setErrorCarga('No se pudo establecer conexión con el servidor. Verifica que el backend esté activo.')
+      } else if (falloAsistencias) {
+        setErrorCarga('No se pudieron obtener las asistencias desde el servidor.')
       }
     } catch (error) {
       console.error('Error al cargar datos desde la BD:', error)
+      setErrorCarga(error.name === 'AbortError'
+        ? 'La conexión con la base de datos tardó demasiado en responder.'
+        : 'Error de conexión con el servidor.')
     } finally {
+      clearTimeout(timeoutId)
       setCargando(false)
     }
   }
@@ -820,7 +846,22 @@ export default function Asistencias() {
               {asistenciasFiltradas.length === 0 && (
                 <tr>
                   <td colSpan={8} style={{ textAlign: 'center', padding: '32px', color: 'var(--gris-tenue)' }}>
-                    {cargando ? 'Cargando asistencias desde la base de datos...' : 'No se encontraron registros de asistencias.'}
+                    {cargando ? (
+                      <div>Cargando asistencias desde la base de datos...</div>
+                    ) : errorCarga ? (
+                      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'center', gap: '10px' }}>
+                        <span style={{ color: 'var(--rojo)' }}>{errorCarga}</span>
+                        <button
+                          type="button"
+                          className="btn-mini btn-mini--primario"
+                          onClick={() => cargarDatos()}
+                        >
+                          Reintentar carga
+                        </button>
+                      </div>
+                    ) : (
+                      'No se encontraron registros de asistencias.'
+                    )}
                   </td>
                 </tr>
               )}

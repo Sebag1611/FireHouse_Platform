@@ -1,25 +1,6 @@
-import { useState } from 'react'
-import { TENIENTES } from '../../../../data/roles'
+import { useState, useEffect } from 'react'
 import { IconoCerrar, IconoCheck, IconoCalendario } from '../../../../components/ui/Icono'
 
-/**
- * Plantilla para crear una nueva guardia. La rellena el teniente
- * (o Capitán/Directora) al armar el turno de la semana.
- *
- * Incluye:
- *  - Datos de la guardia: título, semana, tipo, encargado.
- *  - Bloques (día + horario + cupos).
- *  - TAREAS correspondientes a la guardia (lista editable).
- *
- * @param {string} rangoActual - Rango del usuario (encargado por defecto).
- * @param {function} onCrear   - Recibe la planilla nueva ya armada.
- * @param {function} onCerrar  - Cierra sin crear.
- *
- * Carcasa: la guardia se agrega en memoria. En producción sería un
- * POST al backend.
- */
-
-// Tareas sugeridas que suelen acompañar una guardia (plantilla base).
 const TAREAS_SUGERIDAS = [
   'Revisión de material mayor y menor',
   'Control de equipos de respiración autónoma',
@@ -27,36 +8,157 @@ const TAREAS_SUGERIDAS = [
   'Verificación de combustible de unidades',
 ]
 
-export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
+const FRANJAS_DIURNO = [
+  { hora_inicio: '09:30', hora_fin: '13:30', cupos: 4 },
+  { hora_inicio: '13:30', hora_fin: '17:30', cupos: 4 },
+  { hora_inicio: '17:30', hora_fin: '21:30', cupos: 4 },
+]
+
+function formatearISO(fecha) {
+  const y = fecha.getFullYear()
+  const m = String(fecha.getMonth() + 1).padStart(2, '0')
+  const d = String(fecha.getDate()).padStart(2, '0')
+  return `${y}-${m}-${d}`
+}
+
+function hoyISO() {
+  return formatearISO(new Date())
+}
+
+function sumarDiasISO(iso, dias) {
+  const base = new Date(`${iso}T00:00:00`)
+  if (Number.isNaN(base.getTime())) return hoyISO()
+  base.setDate(base.getDate() + dias)
+  return formatearISO(base)
+}
+
+export default function FormCrearGuardia({ rutActual, encargados = [], onCrear, onCerrar }) {
+  const inicioInicial = hoyISO()
+  const finInicial = sumarDiasISO(inicioInicial, 4)
+
   const [titulo, setTitulo] = useState('')
-  const [semana, setSemana] = useState('')
-  const [tipo, setTipo] = useState('diurno')
-  // Si quien crea es teniente, queda como encargado por defecto.
-  const encargadoInicial = TENIENTES.some((t) => t.id === rangoActual)
-    ? rangoActual
-    : TENIENTES[0].id
-  const [encargado, setEncargado] = useState(encargadoInicial)
+  const [descripcion, setDescripcion] = useState('')
+  const [fechaInicio, setFechaInicio] = useState(inicioInicial)
+  const [fechaFin, setFechaFin] = useState(finInicial)
+  const [tipo, setTipo] = useState('nocturno')
 
-  // Bloques de la guardia (día + horario + cupos). Empieza con uno.
-  const [bloques, setBloques] = useState([
-    { dia: '', horario: '09:30 a 13:30', cupos: 4 },
-  ])
+  const [encargadoRut, setEncargadoRut] = useState(() => {
+    if (!encargados.length) return ''
+    const yo = encargados.find((e) => e.rut === rutActual)
+    return yo?.rut || encargados[0]?.rut || ''
+  })
 
-  // Tareas de la guardia. Arrancamos con las sugeridas marcadas.
+  useEffect(() => {
+    if (!encargadoRut && encargados.length > 0) {
+      const yo = encargados.find((e) => e.rut === rutActual)
+      setEncargadoRut(yo?.rut || encargados[0]?.rut || '')
+    }
+  }, [encargados, encargadoRut, rutActual])
+
+  const crearBloqueVacio = (fechaRef, tipoRef) => ({
+    fecha: fechaRef || fechaInicio || hoyISO(),
+    hora_inicio: tipoRef === 'nocturno' ? '21:30' : '09:30',
+    hora_fin: tipoRef === 'nocturno' ? '09:30' : '13:30',
+    cupos: tipoRef === 'nocturno' ? 6 : 4,
+  })
+
+  const [bloques, setBloques] = useState(() => [crearBloqueVacio(inicioInicial, 'nocturno')])
+
   const [tareas, setTareas] = useState(
     TAREAS_SUGERIDAS.map((t) => ({ texto: t, incluida: true }))
   )
   const [tareaNueva, setTareaNueva] = useState('')
   const [error, setError] = useState('')
+  const [enviando, setEnviando] = useState(false)
+
+  const cambiarFechaInicio = (nuevaFecha) => {
+    setFechaInicio(nuevaFecha)
+    if (nuevaFecha && (!fechaFin || fechaFin < nuevaFecha)) {
+      setFechaFin(sumarDiasISO(nuevaFecha, 4))
+    }
+    setError('')
+  }
+
+  const cambiarTipo = (nuevoTipo) => {
+    setTipo(nuevoTipo)
+    // Si solo hay un bloque con los horarios por defecto, adaptarlo al nuevo tipo
+    setBloques((prev) =>
+      prev.map((b) => {
+        if (nuevoTipo === 'nocturno' && b.hora_inicio === '09:30' && b.hora_fin === '13:30') {
+          return { ...b, hora_inicio: '21:30', hora_fin: '09:30', cupos: 6 }
+        }
+        if (nuevoTipo === 'diurno' && b.hora_inicio === '21:30' && b.hora_fin === '09:30') {
+          return { ...b, hora_inicio: '09:30', hora_fin: '13:30', cupos: 4 }
+        }
+        return b
+      })
+    )
+    setError('')
+  }
+
+  const generarBloquesRango = () => {
+    if (!fechaInicio || !fechaFin) {
+      setError('Selecciona la fecha de inicio y término antes de generar bloques.')
+      return
+    }
+    if (fechaFin < fechaInicio) {
+      setError('La fecha de término no puede ser anterior a la de inicio.')
+      return
+    }
+
+    const inicio = new Date(`${fechaInicio}T00:00:00`)
+    const fin = new Date(`${fechaFin}T00:00:00`)
+    const diffDias = Math.floor((fin - inicio) / 86400000) + 1
+
+    if (diffDias > 14) {
+      setError('Para generar bloques automáticamente el rango máximo es de 14 días.')
+      return
+    }
+
+    const generados = []
+    for (let i = 0; i < diffDias; i++) {
+      const f = new Date(inicio)
+      f.setDate(inicio.getDate() + i)
+      const iso = formatearISO(f)
+      if (tipo === 'nocturno') {
+        generados.push({
+          fecha: iso,
+          hora_inicio: '21:30',
+          hora_fin: '09:30',
+          cupos: 6,
+        })
+      } else {
+        for (const franja of FRANJAS_DIURNO) {
+          generados.push({
+            fecha: iso,
+            hora_inicio: franja.hora_inicio,
+            hora_fin: franja.hora_fin,
+            cupos: franja.cupos,
+          })
+        }
+      }
+    }
+
+    setBloques(generados)
+    setError('')
+  }
 
   // --- Bloques ---
   const cambiarBloque = (i, campo, valor) => {
     setBloques((prev) =>
       prev.map((b, idx) => (idx === i ? { ...b, [campo]: valor } : b))
     )
+    setError('')
   }
-  const agregarBloque = () =>
-    setBloques((prev) => [...prev, { dia: '', horario: '09:30 a 13:30', cupos: 4 }])
+
+  const agregarBloque = () => {
+    const ultimaFecha = bloques.length > 0 ? bloques[bloques.length - 1].fecha : fechaInicio
+    const siguiente = ultimaFecha && fechaFin && ultimaFecha < fechaFin
+      ? sumarDiasISO(ultimaFecha, 1)
+      : (fechaInicio || hoyISO())
+    setBloques((prev) => [...prev, crearBloqueVacio(siguiente, tipo)])
+  }
+
   const quitarBloque = (i) =>
     setBloques((prev) => prev.filter((_, idx) => idx !== i))
 
@@ -65,6 +167,7 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
     setTareas((prev) =>
       prev.map((t, idx) => (idx === i ? { ...t, incluida: !t.incluida } : t))
     )
+
   const agregarTarea = () => {
     const txt = tareaNueva.trim()
     if (!txt) return
@@ -72,35 +175,49 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
     setTareaNueva('')
   }
 
-  const crear = () => {
-    if (!titulo.trim() || !semana.trim()) {
-      setError('Completa el título y la semana de la guardia.')
+  const crear = async () => {
+    if (!titulo.trim() || !fechaInicio || !fechaFin) {
+      setError('Completa el título, la fecha de inicio y la fecha de término.')
       return
     }
-    if (bloques.some((b) => !b.dia.trim())) {
-      setError('Cada bloque necesita un día.')
+    if (fechaFin < fechaInicio) {
+      setError('La fecha de término no puede ser anterior a la fecha de inicio.')
       return
     }
-    // Arma la planilla en el formato que usa la vista de Turnos.
-    const nueva = {
-      id: `guardia-${Date.now()}`,
+    if (bloques.length === 0) {
+      setError('Agrega al menos un bloque de guardia.')
+      return
+    }
+    if (bloques.some((b) => !b.fecha || !b.hora_inicio || !b.hora_fin || Number(b.cupos) < 1)) {
+      setError('Cada bloque necesita fecha, hora de inicio, hora de término y al menos 1 cupo.')
+      return
+    }
+
+    const payload = {
       titulo: titulo.trim(),
-      subtitulo: semana.trim(),
-      plazo: 'Guardia creada desde plantilla.',
+      descripcion: descripcion.trim(),
+      fecha_inicio: fechaInicio,
+      fecha_fin: fechaFin,
       tipo,
-      encargado,
-      // Tareas incluidas (solo las marcadas).
+      encargado_rut: encargadoRut || null,
+      rut_creador: rutActual,
       tareas: tareas.filter((t) => t.incluida).map((t) => t.texto),
-      bloques: bloques.map((b, i) => ({
-        id: `nb-${Date.now()}-${i}`,
-        dia: b.dia.trim(),
-        horario: b.horario,
+      bloques: bloques.map((b) => ({
+        fecha: b.fecha,
+        hora_inicio: b.hora_inicio,
+        hora_fin: b.hora_fin,
         cupos: Number(b.cupos) || 1,
-        anotados: [],
-        inscritoYo: false,
       })),
     }
-    onCrear(nueva)
+
+    setEnviando(true)
+    setError('')
+    const resultado = await onCrear(payload)
+    setEnviando(false)
+
+    if (resultado && !resultado.ok) {
+      setError(resultado.error || 'No se pudo crear la guardia en la base de datos.')
+    }
   }
 
   return (
@@ -126,31 +243,59 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
               <input
                 value={titulo}
                 onChange={(e) => { setTitulo(e.target.value); setError('') }}
-                placeholder="Ej: Turno Diurno / Guardia Nocturna"
+                placeholder="Ej: Guardia Nocturna · Semana 48"
               />
             </label>
-            <label className="campo-form campo-form--ancho">
-              Semana / fechas *
+
+            <label className="campo-form">
+              Fecha de inicio *
               <input
-                value={semana}
-                onChange={(e) => { setSemana(e.target.value); setError('') }}
-                placeholder="Ej: Semana del 1 al 7 de julio"
+                type="date"
+                value={fechaInicio}
+                onChange={(e) => cambiarFechaInicio(e.target.value)}
               />
             </label>
+
+            <label className="campo-form">
+              Fecha de término *
+              <input
+                type="date"
+                min={fechaInicio || undefined}
+                value={fechaFin}
+                onChange={(e) => { setFechaFin(e.target.value); setError('') }}
+              />
+            </label>
+
             <label className="campo-form">
               Tipo
-              <select value={tipo} onChange={(e) => setTipo(e.target.value)}>
-                <option value="diurno">Diurno</option>
+              <select value={tipo} onChange={(e) => cambiarTipo(e.target.value)}>
                 <option value="nocturno">Nocturno</option>
+                <option value="diurno">Diurno</option>
               </select>
             </label>
+
             <label className="campo-form">
-              Encargado de turno
-              <select value={encargado} onChange={(e) => setEncargado(e.target.value)}>
-                {TENIENTES.map((t) => (
-                  <option key={t.id} value={t.id}>{t.numero} · {t.persona}</option>
-                ))}
+              Encargado de turno (Teniente)
+              <select value={encargadoRut} onChange={(e) => setEncargadoRut(e.target.value)}>
+                {encargados.length > 0 ? (
+                  encargados.map((enc) => (
+                    <option key={enc.rut} value={enc.rut}>
+                      {enc.rango} · {enc.nombre}
+                    </option>
+                  ))
+                ) : (
+                  <option value="">Sin tenientes activos</option>
+                )}
               </select>
+            </label>
+
+            <label className="campo-form campo-form--ancho">
+              Indicaciones / descripción (opcional)
+              <input
+                value={descripcion}
+                onChange={(e) => setDescripcion(e.target.value)}
+                placeholder="Ej: Guardia ordinaria con revisión de unidades"
+              />
             </label>
           </div>
 
@@ -158,21 +303,48 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
           <div className="form-guardia__seccion">
             <div className="form-guardia__seccion-head">
               <h3>Bloques de la guardia</h3>
-              <button className="btn-mini" onClick={agregarBloque}>+ Agregar bloque</button>
+              <div className="form-guardia__seccion-btns">
+                <button type="button" className="btn-mini" onClick={generarBloquesRango}>
+                  Generar del rango
+                </button>
+                <button type="button" className="btn-mini" onClick={agregarBloque}>
+                  + Agregar bloque
+                </button>
+              </div>
             </div>
+
+            <div className="guardia-bloque guardia-bloque--header">
+              <span>Fecha *</span>
+              <span>Inicio *</span>
+              <span>Término *</span>
+              <span>Cupos</span>
+              <span />
+            </div>
+
             {bloques.map((b, i) => (
               <div className="guardia-bloque" key={i}>
                 <input
-                  className="guardia-bloque__dia"
-                  value={b.dia}
-                  onChange={(e) => cambiarBloque(i, 'dia', e.target.value)}
-                  placeholder="Día (ej: Miércoles)"
+                  className="guardia-bloque__fecha"
+                  type="date"
+                  min={fechaInicio || undefined}
+                  max={fechaFin || undefined}
+                  value={b.fecha}
+                  onChange={(e) => cambiarBloque(i, 'fecha', e.target.value)}
+                  aria-label="Fecha del bloque"
                 />
                 <input
-                  className="guardia-bloque__horario"
-                  value={b.horario}
-                  onChange={(e) => cambiarBloque(i, 'horario', e.target.value)}
-                  placeholder="09:30 a 13:30"
+                  className="guardia-bloque__hora"
+                  type="time"
+                  value={b.hora_inicio}
+                  onChange={(e) => cambiarBloque(i, 'hora_inicio', e.target.value)}
+                  aria-label="Hora de inicio"
+                />
+                <input
+                  className="guardia-bloque__hora"
+                  type="time"
+                  value={b.hora_fin}
+                  onChange={(e) => cambiarBloque(i, 'hora_fin', e.target.value)}
+                  aria-label="Hora de término"
                 />
                 <input
                   className="guardia-bloque__cupos"
@@ -180,15 +352,19 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
                   min={1}
                   value={b.cupos}
                   onChange={(e) => cambiarBloque(i, 'cupos', e.target.value)}
+                  aria-label="Cupos"
                 />
-                {bloques.length > 1 && (
+                {bloques.length > 1 ? (
                   <button
+                    type="button"
                     className="guardia-bloque__quitar"
                     onClick={() => quitarBloque(i)}
                     aria-label="Quitar bloque"
                   >
                     <IconoCerrar width={15} />
                   </button>
+                ) : (
+                  <span />
                 )}
               </div>
             ))}
@@ -203,6 +379,7 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
               {tareas.map((t, i) => (
                 <li key={i} className={t.incluida ? 'guardia-tarea--on' : ''}>
                   <button
+                    type="button"
                     className="guardia-tarea__check"
                     onClick={() => alternarTarea(i)}
                     aria-label={t.incluida ? 'Quitar tarea' : 'Incluir tarea'}
@@ -217,10 +394,15 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
               <input
                 value={tareaNueva}
                 onChange={(e) => setTareaNueva(e.target.value)}
-                onKeyDown={(e) => e.key === 'Enter' && agregarTarea()}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault()
+                    agregarTarea()
+                  }
+                }}
                 placeholder="Agregar otra tarea..."
               />
-              <button className="btn-mini" onClick={agregarTarea}>Agregar</button>
+              <button type="button" className="btn-mini" onClick={agregarTarea}>Agregar</button>
             </div>
           </div>
 
@@ -228,9 +410,11 @@ export default function FormCrearGuardia({ rangoActual, onCrear, onCerrar }) {
         </div>
 
         <div className="form-guardia__acciones">
-          <button className="btn btn-fantasma" onClick={onCerrar}>Cancelar</button>
-          <button className="btn btn-primario" onClick={crear}>
-            <IconoCheck width={16} /> Crear guardia
+          <button type="button" className="btn btn-fantasma" onClick={onCerrar} disabled={enviando}>
+            Cancelar
+          </button>
+          <button type="button" className="btn btn-primario" onClick={crear} disabled={enviando}>
+            <IconoCheck width={16} /> {enviando ? 'Creando...' : 'Crear guardia'}
           </button>
         </div>
       </div>

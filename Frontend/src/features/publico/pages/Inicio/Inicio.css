@@ -336,8 +336,32 @@
   background: var(--superficie);
   border: 1px solid var(--borde);
   border-radius: var(--radio);
-  padding: 30px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
   transition: var(--transicion);
+}
+
+.noticia-mini__media {
+  width: 100%;
+  height: 200px;
+  overflow: hidden;
+  background: var(--carbon);
+  border-bottom: 1px solid var(--borde);
+}
+
+.noticia-mini__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.noticia-mini__contenido {
+  padding: 26px 28px;
+  display: flex;
+  flex-direction: column;
+  flex: 1;
 }
 
 .noticia-mini:hover {

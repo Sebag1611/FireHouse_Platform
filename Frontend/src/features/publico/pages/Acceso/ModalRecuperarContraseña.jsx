@@ -31,6 +31,13 @@ export default function ModalRecuperarContraseña({ abierta, onCerrar, correoIni
   const [mensajeExito, setMensajeExito] = useState('')
   const [tiempoEspera, setTiempoEspera] = useState(0) // Segundos de cooldown para reenvío
 
+  // Validaciones en tiempo real para la nueva contraseña
+  const cumpleLargo = nuevaClave.length >= 8
+  const cumpleMayuscula = /[A-Z]/.test(nuevaClave)
+  const cumpleMinuscula = /[a-z]/.test(nuevaClave)
+  const cumpleNumero = /[0-9]/.test(nuevaClave)
+  const cumpleComplejidad = cumpleLargo && cumpleMayuscula && cumpleMinuscula && cumpleNumero
+
   const inputCorreoRef = useRef(null)
   const inputCodigoRef = useRef(null)
 
@@ -140,8 +147,23 @@ export default function ModalRecuperarContraseña({ abierta, onCerrar, correoIni
       return
     }
 
-    if (nuevaClave.length < 6) {
-      setError('La nueva contraseña debe tener como mínimo 6 caracteres.')
+    if (!cumpleLargo) {
+      setError('La nueva contraseña debe tener como mínimo 8 caracteres.')
+      return
+    }
+
+    if (!cumpleMayuscula) {
+      setError('La nueva contraseña debe incluir al menos una letra mayúscula.')
+      return
+    }
+
+    if (!cumpleMinuscula) {
+      setError('La nueva contraseña debe incluir al menos una letra minúscula.')
+      return
+    }
+
+    if (!cumpleNumero) {
+      setError('La nueva contraseña debe incluir al menos un número.')
       return
     }
 
@@ -369,7 +391,7 @@ export default function ModalRecuperarContraseña({ abierta, onCerrar, correoIni
                       setNuevaClave(e.target.value)
                       if (error) setError('')
                     }}
-                    placeholder="Mínimo 6 caracteres"
+                    placeholder="Mínimo 8 caracteres"
                     autoComplete="new-password"
                     disabled={cargando}
                     required
@@ -383,6 +405,26 @@ export default function ModalRecuperarContraseña({ abierta, onCerrar, correoIni
                   >
                     {mostrarNuevaClave ? <IconoOjoCerrado width={18} /> : <IconoOjo width={18} />}
                   </button>
+                </div>
+
+                {/* Requisitos de seguridad en tiempo real */}
+                <div className="modal-recuperar__requisitos">
+                  <div className={`modal-recuperar__req-item ${cumpleLargo ? 'modal-recuperar__req-item--cumple' : ''}`}>
+                    <span className="modal-recuperar__req-icono">{cumpleLargo ? '✓' : '•'}</span>
+                    <span>Mínimo 8 caracteres</span>
+                  </div>
+                  <div className={`modal-recuperar__req-item ${cumpleMayuscula ? 'modal-recuperar__req-item--cumple' : ''}`}>
+                    <span className="modal-recuperar__req-icono">{cumpleMayuscula ? '✓' : '•'}</span>
+                    <span>Al menos una letra mayúscula (A-Z)</span>
+                  </div>
+                  <div className={`modal-recuperar__req-item ${cumpleMinuscula ? 'modal-recuperar__req-item--cumple' : ''}`}>
+                    <span className="modal-recuperar__req-icono">{cumpleMinuscula ? '✓' : '•'}</span>
+                    <span>Al menos una letra minúscula (a-z)</span>
+                  </div>
+                  <div className={`modal-recuperar__req-item ${cumpleNumero ? 'modal-recuperar__req-item--cumple' : ''}`}>
+                    <span className="modal-recuperar__req-icono">{cumpleNumero ? '✓' : '•'}</span>
+                    <span>Al menos un número (0-9)</span>
+                  </div>
                 </div>
               </div>
 
@@ -466,7 +508,8 @@ export default function ModalRecuperarContraseña({ abierta, onCerrar, correoIni
                   disabled={
                     cargando ||
                     codigo.length !== 6 ||
-                    nuevaClave.length < 6 ||
+                    !cumpleComplejidad ||
+                    !confirmarClave ||
                     nuevaClave !== confirmarClave
                   }
                 >

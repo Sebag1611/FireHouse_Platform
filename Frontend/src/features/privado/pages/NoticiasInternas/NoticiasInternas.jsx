@@ -33,7 +33,7 @@ export default function NoticiasInternas() {
   const [noticias, setNoticias] = useState([])
   const [cargando, setCargando] = useState(true)
   const [editando, setEditando] = useState(null)
-  const API_URL = import.meta.env.VITE_API_URL
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
 
   // 1. Cargar noticias desde el Backend
   const cargarNoticias = async () => {
@@ -183,7 +183,10 @@ export default function NoticiasInternas() {
 
               <div className="noticia-card__cuerpo">
                 <div className="noticia-card__top">
-                  <h2>{n.titulo}</h2>
+                  <div>
+                    <span className="noticia-card__cat">{n.categoria || 'Internas'}</span>
+                    <h2>{n.titulo}</h2>
+                  </div>
                   <time>{n.fecha}</time>
                 </div>
                 <p>{n.cuerpo}</p>

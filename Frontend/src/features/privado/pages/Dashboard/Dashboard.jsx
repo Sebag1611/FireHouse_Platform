@@ -1,9 +1,17 @@
 import { useState, useEffect } from 'react'
-import { useSesion } from '../../context/SesionContext' 
-import { comunicados, planillasTurno } from '../../../../data/personal'
+import { Link } from 'react-router-dom'
+import { useSesion } from '../../context/SesionContext'
+import { ROUTES } from '../../../../app/routes'
 import { IconoGrupo, IconoCamion, IconoCalendario, IconoBandeja } from '../../../../components/ui/Icono'
 import EmergenciasResumen from '../../../../components/ui/EmergenciasResumen'
 import '../../estilos-panel.css'
+
+function formatearFechaCorta(iso) {
+  if (!iso) return ''
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleDateString('es-CL', { day: '2-digit', month: 'short' })
+}
 
 export default function Dashboard() {
   const { rut, nombreCompleto, rango, nivel, tipo } = useSesion()
@@ -12,6 +20,9 @@ export default function Dashboard() {
   // Estados para contadores reales desde Supabase/Django
   const [totalBomberosActivos, setTotalBomberosActivos] = useState(0)
   const [unidadesDisponibles, setUnidadesDisponibles] = useState(0)
+  const [turnosAbiertos, setTurnosAbiertos] = useState(0)
+  const [planillasGuardia, setPlanillasGuardia] = useState([])
+  const [comunicadosRecientes, setComunicadosRecientes] = useState([])
   const [totalPostulacionesPendientes, setTotalPostulacionesPendientes] = useState(0)
 
   // Consulta en paralelo al backend en tiempo real
@@ -20,7 +31,9 @@ export default function Dashboard() {
       try {
         const peticiones = [
           fetch(`${API_URL}/api/Administracion/Personal/listar/`),
-          fetch(`${API_URL}/api/Operacion/MaterialMayor/listar/`)
+          fetch(`${API_URL}/api/Operacion/MaterialMayor/listar/`),
+          fetch(`${API_URL}/api/Administracion/guardias/listar/`),
+          fetch(`${API_URL}/api/Administracion/comunicados/`),
         ]
 
         // Solo consulta postulaciones si el usuario tiene sesión iniciada con su RUT
@@ -28,7 +41,7 @@ export default function Dashboard() {
           peticiones.push(fetch(`${API_URL}/api/Administracion/Postulaciones/listar/?rut=${rut}`))
         }
 
-        const [resBomberos, resUnidades, resPostulaciones] = await Promise.allSettled(peticiones)
+        const [resBomberos, resUnidades, resGuardias, resComunicados, resPostulaciones] = await Promise.allSettled(peticiones)
 
         // 1. Contar solo bomberos activos
         if (resBomberos.status === 'fulfilled' && resBomberos.value.ok) {
@@ -51,7 +64,29 @@ export default function Dashboard() {
           setUnidadesDisponibles(disponibles)
         }
 
-        // 3. Contar postulaciones pendientes en tiempo real
+        // 3. Cargar planillas de guardia y contar bloques abiertos
+        if (resGuardias.status === 'fulfilled' && resGuardias.value.ok) {
+          const dataGuardias = await resGuardias.value.json()
+          const lista = Array.isArray(dataGuardias) ? dataGuardias : []
+          setPlanillasGuardia(lista)
+
+          const abiertos = lista.reduce((acc, pl) => {
+            if (pl.estado === 'CERRADA') return acc
+            const bloquesDisp = (pl.bloques || []).filter(
+              (b) => b.estado !== 'CERRADA' && (b.anotados?.length || 0) < b.cupos
+            ).length
+            return acc + bloquesDisp
+          }, 0)
+          setTurnosAbiertos(abiertos)
+        }
+
+        // 4. Cargar últimos comunicados
+        if (resComunicados && resComunicados.status === 'fulfilled' && resComunicados.value.ok) {
+          const dataComunicados = await resComunicados.value.json()
+          setComunicadosRecientes(Array.isArray(dataComunicados) ? dataComunicados : [])
+        }
+
+        // 5. Contar postulaciones pendientes en tiempo real
         if (resPostulaciones && resPostulaciones.status === 'fulfilled' && resPostulaciones.value.ok) {
           const dataPostulaciones = await resPostulaciones.value.json()
           const pendientes = dataPostulaciones.filter(
@@ -70,18 +105,17 @@ export default function Dashboard() {
   const stats = [
     { valor: totalBomberosActivos, label: 'Bomberos activos', clase: 'stat-card--verde', icono: IconoGrupo },
     { valor: unidadesDisponibles, label: 'Unidades disponibles', clase: 'stat-card--claro', icono: IconoCamion },
-    { valor: 0, label: 'Turnos abiertos', clase: 'stat-card--ambar', icono: IconoCalendario },
+    { valor: turnosAbiertos, label: 'Turnos abiertos', clase: 'stat-card--ambar', icono: IconoCalendario },
     { valor: totalPostulacionesPendientes, label: 'Postulaciones pendientes', clase: 'stat-card--rojo', icono: IconoBandeja },
   ]
 
   const primerNombre = nombreCompleto ? nombreCompleto.split(' ')[0] : 'Bombero'
   const etiquetaCargo = rango || tipo || 'Sin Rango'
   const etiquetaNivel = nivel ? ` · ${nivel}` : ''
-  const rangoActual = rango ? rango.toLowerCase() : ''
   const tipoActual = tipo ? tipo.toLowerCase() : ''
 
-  const puedeVerComunicados = ['capitán', 'capitan', 'director', 'teniente'].includes(rangoActual) || ['capitán', 'capitan', 'director', 'teniente'].includes(tipoActual)
-  const puedeVerTurnos = ['capitán', 'capitan', 'director'].includes(rangoActual) || ['capitán', 'capitan', 'director'].includes(tipoActual)
+  const puedeVerComunicados = true
+  const puedeVerTurnos = tipoActual !== 'aspirante'
 
   return (
     <>
@@ -107,34 +141,60 @@ export default function Dashboard() {
       <div className="panel-dashboard-grid">
         {puedeVerComunicados && (
           <div className="panel-box">
-            <div className="panel-box__titulo">Últimos comunicados</div>
-            {comunicados.slice(0, 3).map((c) => (
-              <div className="mini-fila" key={c.id}>
-                <div>
-                  <strong>{c.titulo}</strong>
-                  <span>{c.tipo} · {c.autor}</span>
+            <div className="panel-box__titulo">
+              <span>Últimos comunicados</span>
+              <Link to={ROUTES.PANEL_COMUNICADOS} className="btn-mini">Ir a Comunicados</Link>
+            </div>
+            {comunicadosRecientes.length === 0 ? (
+              <p style={{ color: 'var(--gris-tenue)', fontSize: '0.9rem' }}>
+                No hay comunicados publicados aún.
+              </p>
+            ) : (
+              comunicadosRecientes.slice(0, 3).map((c) => (
+                <div className="mini-fila" key={c.id}>
+                  <div>
+                    <strong>{c.titulo}</strong>
+                    <span>{c.tipo} · {c.autor}</span>
+                  </div>
+                  <time>{formatearFechaCorta(c.fecha)}</time>
                 </div>
-                <time>{c.fecha}</time>
-              </div>
-            ))}
+              ))
+            )}
           </div>
         )}
 
         {puedeVerTurnos && (
           <div className="panel-box">
-            <div className="panel-box__titulo">Planillas de turno</div>
-            {planillasTurno.map((p) => {
-              const totalAnotados = p.bloques.reduce((s, b) => s + b.anotados.length, 0)
-              return (
-                <div className="mini-fila" key={p.id}>
-                  <div>
-                    <strong>{p.titulo}</strong>
-                    <span>{p.subtitulo}</span>
+            <div className="panel-box__titulo">
+              <span>Planillas de turno y guardia</span>
+              <Link to={ROUTES.PANEL_TURNOS} className="btn-mini">Ir a Turnos</Link>
+            </div>
+            {planillasGuardia.length === 0 ? (
+              <p style={{ color: 'var(--gris-tenue)', fontSize: '0.9rem' }}>
+                No hay planillas de guardia publicadas actualmente.
+              </p>
+            ) : (
+              planillasGuardia.slice(0, 4).map((p) => {
+                const bloques = p.bloques || []
+                const totalAnotados = bloques.reduce((s, b) => s + (b.anotados?.length || 0), 0)
+                const totalCupos = bloques.reduce((s, b) => s + (b.cupos || 0), 0)
+                const rangoFechas = p.fecha_inicio && p.fecha_fin
+                  ? `${formatearFechaCorta(p.fecha_inicio)} – ${formatearFechaCorta(p.fecha_fin)}`
+                  : ''
+                return (
+                  <div className="mini-fila" key={p.id}>
+                    <div>
+                      <strong>{p.titulo}</strong>
+                      <span>
+                        {rangoFechas}
+                        {p.encargado?.nombre ? ` · ${p.encargado.nombre}` : ''}
+                      </span>
+                    </div>
+                    <span className="cupos-mini">{totalAnotados}/{totalCupos} cupos</span>
                   </div>
-                  <span className="cupos-mini">{totalAnotados} anotados</span>
-                </div>
-              )
-            })}
+                )
+              })
+            )}
           </div>
         )}
       </div>

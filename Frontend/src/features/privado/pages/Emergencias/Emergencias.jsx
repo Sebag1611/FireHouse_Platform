@@ -353,6 +353,12 @@ export default function Emergencias() {
           usuarioActual={{ nombreCompleto, rut, rango }}
           onRegistrar={() => {
             cargarEmergencias()
+            window.dispatchEvent(new CustomEvent('firehouse_asistencias_updated'))
+            try {
+              localStorage.setItem('firehouse_asistencias_cambio', Date.now().toString())
+            } catch (errStorage) {
+              console.debug('localStorage no disponible:', errStorage)
+            }
             setRegistrando(false)
             mostrarNotificacion('¡Emergencia registrada y emitida con éxito!', 'exito')
           }}

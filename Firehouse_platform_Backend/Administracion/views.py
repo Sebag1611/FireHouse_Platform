@@ -1,13 +1,17 @@
 # Importaciones de Django
-from rest_framework.decorators import api_view
+from rest_framework.decorators import api_view, parser_classes
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework import status
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import transaction, connection
 from django.conf import settings
 from datetime import datetime
+import base64
+import mimetypes
 import uuid
 import random
+import re
 
 # Importaciones propias
 from Administracion.models import *
@@ -324,7 +328,7 @@ def editar_bombero(request, rut_bombero=None, **kwargs):
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
-#eliminar bombero
+# ELIMINAR INTEGRANTE (Bombero o Aspirante)
 @api_view(['DELETE'])
 def eliminar_bombero(request, rut_bombero=None, **kwargs):
     rut_objetivo = rut_bombero or kwargs.get('rut') or request.data.get('rut')
@@ -336,54 +340,97 @@ def eliminar_bombero(request, rut_bombero=None, **kwargs):
     try:
         persona = Persona.objects.get(rut=rut_objetivo)
     except Persona.DoesNotExist:
-        return Response({"error": "Persona no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+        return Response({"error": "Persona no encontrada en el sistema."}, status=status.HTTP_404_NOT_FOUND)
 
-    bombero = Bombero.objects.filter(rut=persona).first()
-    if not bombero:
-        return Response({"error": "El integrante no se encuentra registrado como Bombero."}, status=status.HTTP_400_BAD_REQUEST)
-
-    def ejecutar_limpieza_segura(sql, params):
-        """Ejecuta una consulta en un savepoint independiente para no abortar la transacción principal"""
-        try:
-            with transaction.atomic():
-                with connection.cursor() as cur:
-                    cur.execute(sql, params)
-        except Exception:
-            pass
+    rut = persona.rut
+    nombre_completo = f"{persona.nombres} {persona.apellidos}".strip()
 
     try:
-        # 1. Limpiar historial en Operacion_tripulacion
-        ejecutar_limpieza_segura('DELETE FROM "Operacion_tripulacion" WHERE "RUT" = %s', [persona.rut])
-        ejecutar_limpieza_segura('DELETE FROM "Operacion_tripulacion" WHERE "bombero_id" = %s', [persona.rut])
-
-        # 2. Limpiar documentos personales asociados
-        ejecutar_limpieza_segura('DELETE FROM "Administracion_documento" WHERE "RUT" = %s', [persona.rut])
-        ejecutar_limpieza_segura('DELETE FROM "Administracion_documento" WHERE "persona_id" = %s', [persona.rut])
-
-        # 3. Limpiar equipos asignados
-        ejecutar_limpieza_segura('DELETE FROM "Administracion_equipo_asignado" WHERE "RUT" = %s', [persona.rut])
-
-        # 4. Limpiar tokens/códigos de recuperación de contraseña
-        ejecutar_limpieza_segura('DELETE FROM "Administracion_recuperacioncontrasena" WHERE "persona_id" = %s', [persona.rut])
-        ejecutar_limpieza_segura('DELETE FROM "Administracion_recuperacioncontraseña" WHERE "persona_id" = %s', [persona.rut])
-
-        # 5. Desvincular noticias que haya redactado (o eliminarlas si no admite null)
-        ejecutar_limpieza_segura('UPDATE "Administracion_noticias" SET "bombero_id" = NULL WHERE "bombero_id" = %s', [persona.rut])
-
-        # 6. Transacción final para remover de Bombero, Aspirante y Persona
         with transaction.atomic():
             with connection.cursor() as cursor:
-                cursor.execute('DELETE FROM "Administracion_bombero" WHERE "RUT" = %s', [persona.rut])
-                cursor.execute('DELETE FROM "Administracion_aspirante" WHERE "RUT" = %s', [persona.rut])
-                cursor.execute('DELETE FROM "Administracion_persona" WHERE "RUT" = %s', [persona.rut])
+                # 1. Asistencias a actividades y emergencias (Operacion)
+                cursor.execute('DELETE FROM "Operacion_asistencia" WHERE "RUT" = %s', [rut])
+
+                # 2. Cursos e inscripciones a cursos (Operacion)
+                cursor.execute('DELETE FROM "Operacion_inscripcion_curso" WHERE "RUT_Bombero" = %s', [rut])
+                # Reasignar cursos donde es oficial a cargo a otro bombero activo si existe
+                cursor.execute('''
+                    UPDATE "Operacion_curso"
+                    SET "RUT_Oficial" = (SELECT "RUT" FROM "Administracion_bombero" WHERE "RUT" != %s LIMIT 1)
+                    WHERE "RUT_Oficial" = %s
+                ''', [rut, rut])
+
+                # 3. Tripulaciones en despacho de emergencias (Operacion)
+                cursor.execute('DELETE FROM "Operacion_tripulacion" WHERE "RUT" = %s', [rut])
+
+                # 4. Asistencias e inscripciones de guardias (Administracion)
+                cursor.execute('''
+                    DELETE FROM "Administracion_asistencia_guardia"
+                    WHERE "Id_Inscripcion" IN (
+                        SELECT "id_inscripcion" FROM "Administracion_inscripcion_guardia" WHERE "RUT" = %s
+                    )
+                ''', [rut])
+                cursor.execute('DELETE FROM "Administracion_inscripcion_guardia" WHERE "RUT" = %s', [rut])
+
+                # Desvincular de guardias donde sea oficial a cargo o maquinista
+                cursor.execute('UPDATE "Administracion_guardia" SET "Oficial_A_Cargo" = NULL WHERE "Oficial_A_Cargo" = %s', [rut])
+                cursor.execute('UPDATE "Administracion_guardia" SET "Maquinista" = NULL WHERE "Maquinista" = %s', [rut])
+
+                # Reasignar encuestas de guardia creadas por este bombero
+                cursor.execute('''
+                    UPDATE "Administracion_encuesta_guardia"
+                    SET "Creado_Por" = (SELECT "RUT" FROM "Administracion_bombero" WHERE "RUT" != %s LIMIT 1)
+                    WHERE "Creado_Por" = %s
+                ''', [rut, rut])
+
+                # 5. Equipos asignados y Documentos personales
+                cursor.execute('DELETE FROM "Administracion_equipo_asignado" WHERE "RUT" = %s', [rut])
+                cursor.execute('DELETE FROM "Administracion_documento" WHERE "RUT" = %s', [rut])
+
+                # 6. Códigos de recuperación de contraseña
+                cursor.execute('DELETE FROM "Administracion_recuperacioncontraseña" WHERE "RUT" = %s', [rut])
+
+                # 7. Noticias redactadas: reasignar a otro bombero si existe, o eliminarlas
+                cursor.execute('''
+                    UPDATE "Administracion_noticias"
+                    SET "RUT" = (SELECT "RUT" FROM "Administracion_bombero" WHERE "RUT" != %s LIMIT 1)
+                    WHERE "RUT" = %s
+                ''', [rut, rut])
+                cursor.execute('DELETE FROM "Administracion_noticias" WHERE "RUT" = %s', [rut])
+
+                # 8. Limpiar tablas complementarias si existen en la BD
+                cursor.execute("""
+                    SELECT table_name 
+                    FROM information_schema.tables 
+                    WHERE table_name IN ('Administracion_jornada_laboral_bombero', 'Administracion_excepcion_disponibilidad', 'Administracion_comunicado')
+                """)
+                tablas_existentes = {row[0] for row in cursor.fetchall()}
+                if 'Administracion_jornada_laboral_bombero' in tablas_existentes:
+                    cursor.execute('DELETE FROM "Administracion_jornada_laboral_bombero" WHERE "RUT" = %s', [rut])
+                if 'Administracion_excepcion_disponibilidad' in tablas_existentes:
+                    cursor.execute('DELETE FROM "Administracion_excepcion_disponibilidad" WHERE "RUT" = %s', [rut])
+                if 'Administracion_comunicado' in tablas_existentes:
+                    cursor.execute('''
+                        UPDATE "Administracion_comunicado"
+                        SET "RUT" = (SELECT "RUT" FROM "Administracion_bombero" WHERE "RUT" != %s LIMIT 1)
+                        WHERE "RUT" = %s
+                    ''', [rut, rut])
+                    cursor.execute('DELETE FROM "Administracion_comunicado" WHERE "RUT" = %s', [rut])
+
+                # 9. Eliminar roles Bombero y Aspirante
+                cursor.execute('DELETE FROM "Administracion_bombero" WHERE "RUT" = %s', [rut])
+                cursor.execute('DELETE FROM "Administracion_aspirante" WHERE "RUT" = %s', [rut])
+
+                # 10. Eliminar registro base en Persona
+                cursor.execute('DELETE FROM "Administracion_persona" WHERE "RUT" = %s', [rut])
 
         return Response({
-            "mensaje": f"{persona.nombres} {persona.apellidos} ha sido dado de baja y eliminado del registro.",
-            "rut": persona.rut
+            "mensaje": f"{nombre_completo} ha sido eliminado del registro oficial exitosamente.",
+            "rut": rut
         }, status=status.HTTP_200_OK)
 
     except Exception as e:
-        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+        return Response({"error": f"Error al eliminar integrante: {str(e)}"}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # ASCENDER ASPIRANTE A BOMBERO (Pasa de Aspirante a Bombero)
 @api_view(['POST'])
@@ -688,6 +735,25 @@ def verificar_token(request):
             status=status.HTTP_401_UNAUTHORIZED
         )
 
+# VALIDAR COMPLEJIDAD DE CONTRASEÑA
+def validar_complejidad_contraseña(password):
+    """
+    Valida que la contraseña cumpla los requisitos de seguridad:
+    - Mínimo 8 caracteres
+    - Al menos una letra mayúscula
+    - Al menos una letra minúscula
+    - Al menos un número
+    """
+    if not password or len(password) < 8:
+        return False, "La contraseña debe tener al menos 8 caracteres"
+    if not re.search(r'[A-Z]', password):
+        return False, "La contraseña debe incluir al menos una letra mayúscula"
+    if not re.search(r'[a-z]', password):
+        return False, "La contraseña debe incluir al menos una letra minúscula"
+    if not re.search(r'[0-9]', password):
+        return False, "La contraseña debe incluir al menos un número"
+    return True, ""
+
 # CAMBIAR CONTRASEÑA
 @api_view(['PUT'])
 def cambiar_contraseña(request):
@@ -704,6 +770,13 @@ def cambiar_contraseña(request):
     if not validar_rut(rut):
         return Response(
             {"error": "El RUT ingresado no es válido"},
+            status=status.HTTP_400_BAD_REQUEST
+        )
+
+    valida, msg_error = validar_complejidad_contraseña(nueva_contraseña)
+    if not valida:
+        return Response(
+            {"error": msg_error},
             status=status.HTTP_400_BAD_REQUEST
         )
 
@@ -856,9 +929,10 @@ def cambiar_contraseña_recuperada(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
-    if len(nueva_contraseña) < 6:
+    valida, msg_error = validar_complejidad_contraseña(nueva_contraseña)
+    if not valida:
         return Response(
-            {"error": "La nueva contraseña debe tener al menos 6 caracteres"},
+            {"error": msg_error},
             status=status.HTTP_400_BAD_REQUEST
         )
 
@@ -1012,7 +1086,33 @@ def listar_noticias(request):
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
+def _extraer_foto_noticia(request):
+    archivo = None
+    if hasattr(request, "FILES"):
+        archivo = request.FILES.get("foto") or request.FILES.get("archivo")
+    if archivo:
+        raw = archivo.read()
+        if len(raw) > 8 * 1024 * 1024:
+            raise ValueError("La imagen supera el límite máximo permitido de 8 MB.")
+        mime = (
+            getattr(archivo, "content_type", None)
+            or mimetypes.guess_type(archivo.name or "")[0]
+            or "image/jpeg"
+        )
+        b64 = base64.b64encode(raw).decode("ascii")
+        return True, f"data:{mime};base64,{b64}"
+
+    if hasattr(request, "data") and "foto" in request.data:
+        val = request.data.get("foto")
+        if val is None or str(val).strip() == "":
+            return True, None
+        return True, str(val).strip()
+
+    return False, None
+
+
 @api_view(["POST"])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
 def crear_noticia(request):
     try:
         data = request.data
@@ -1028,7 +1128,10 @@ def crear_noticia(request):
         titulo = data.get("titulo")
         cuerpo = data.get("cuerpo")
         categoria = data.get("categoria", "General")
-        foto = data.get("foto", None)
+        try:
+            _, foto = _extraer_foto_noticia(request)
+        except ValueError as err_foto:
+            return Response({"error": str(err_foto)}, status=status.HTTP_400_BAD_REQUEST)
 
         if not titulo or not cuerpo:
             return Response(
@@ -1073,6 +1176,7 @@ def eliminar_noticia(request, id_noticia):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 @api_view(["PUT"])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
 def editar_noticia(request, id_noticia):
     try:
         rut_solicitante = request.data.get("rut")
@@ -1091,14 +1195,17 @@ def editar_noticia(request, id_noticia):
         titulo = request.data.get("titulo")
         cuerpo = request.data.get("cuerpo")
         categoria = request.data.get("categoria", "General")
-        foto = request.data.get("foto", None)
+        try:
+            foto_provista, foto = _extraer_foto_noticia(request)
+        except ValueError as err_foto:
+            return Response({"error": str(err_foto)}, status=status.HTTP_400_BAD_REQUEST)
 
         if titulo:
             noticia.titulo_Noticia = titulo
         if cuerpo:
             noticia.cuerpo = cuerpo
         noticia.categoria = categoria
-        if foto is not None:
+        if foto_provista:
             noticia.foto = foto
 
         noticia.save()

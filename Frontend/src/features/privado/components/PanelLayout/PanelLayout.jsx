@@ -26,6 +26,7 @@ const SECCIONES = [
     titulo: 'Personal',
     items: [
       { to: ROUTES.PANEL_PERSONAL, texto: 'Personal', icono: IconoGrupo, rolesPermitidos: ['capitán', 'capitan', 'director'] },
+      { to: ROUTES.PANEL_POSTULACIONES, texto: 'Postulaciones', icono: IconoBandeja, rolesPermitidos: ['capitán', 'capitan', 'director'] },
       { to: ROUTES.PANEL_INFO_PERSONAL, texto: 'Información personal', icono: IconoPersona, rolesPermitidos: TODOS },
       { to: ROUTES.PANEL_DISPONIBILIDAD, texto: 'Disponibilidad', icono: IconoReloj, rolesPermitidos: TODOS },
       { to: ROUTES.PANEL_MI_PERFIL, texto: 'Mis datos', icono: IconoLapiz, rolesPermitidos: TODOS },
@@ -44,9 +45,8 @@ const SECCIONES = [
   {
     titulo: 'Comunicación',
     items: [
-      { to: ROUTES.PANEL_COMUNICADOS, texto: 'Comunicados', icono: IconoDocumentos, rolesPermitidos: ['capitán', 'capitan', 'director', 'teniente', 'bombero'] },
+      { to: ROUTES.PANEL_COMUNICADOS, texto: 'Comunicados', icono: IconoDocumentos, rolesPermitidos: TODOS },
       { to: ROUTES.PANEL_NOTICIAS, texto: 'Noticias', icono: IconoArchivo, rolesPermitidos: TODOS },
-      { to: ROUTES.PANEL_POSTULACIONES, texto: 'Postulaciones', icono: IconoBandeja, rolesPermitidos: ['capitán', 'capitan', 'director'] },
     ],
   },
 ]

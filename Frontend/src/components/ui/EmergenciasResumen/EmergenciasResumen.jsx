@@ -1,20 +1,8 @@
+import { useState, useEffect, useCallback } from 'react'
 import { emergenciasAnuales } from '../../../data/contenidoPublico'
 import { IconoFuego, IconoRescate, IconoHazmat, IconoAgua } from '../Icono'
 import './EmergenciasResumen.css'
 
-/**
- * Resumen del total de emergencias del año con desglose por tipo,
- * mostrado en NÚMEROS (no porcentajes).
- *
- * Es reutilizable: se usa en la cara pública (transparencia hacia
- * la comunidad) y en el panel interno (motivación para el cuerpo
- * de bomberos). Toma los datos de emergenciasAnuales.
- *
- * @param {string} variante - 'publico' | 'panel'. Ajusta detalles
- *   visuales menores según dónde se muestre.
- */
-
-// Relaciona la clave de icono del dato con su componente SVG.
 const ICONOS = {
   fuego: IconoFuego,
   rescate: IconoRescate,
@@ -23,11 +11,53 @@ const ICONOS = {
 }
 
 export default function EmergenciasResumen({ variante = 'publico' }) {
-  const { total, desglose, corteAl, anio } = emergenciasAnuales
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+  const [resumen, setResumen] = useState(emergenciasAnuales)
+
+  const cargarResumen = useCallback(async () => {
+    try {
+      const res = await fetch(`${API_URL}/api/Operacion/emergencias/resumen/`)
+      if (res.ok) {
+        const data = await res.json()
+        if (data && Array.isArray(data.desglose)) {
+          setResumen(data)
+        }
+      }
+    } catch (error) {
+      console.error('Error al cargar resumen de emergencias:', error)
+    }
+  }, [API_URL])
+
+  useEffect(() => {
+    cargarResumen()
+
+    let timeoutSync = null
+    const refrescar = () => {
+      clearTimeout(timeoutSync)
+      timeoutSync = setTimeout(() => {
+        cargarResumen()
+      }, 250)
+    }
+
+    const onStorageChange = (e) => {
+      if (e.key === 'firehouse_asistencias_cambio') {
+        refrescar()
+      }
+    }
+
+    window.addEventListener('firehouse_asistencias_updated', refrescar)
+    window.addEventListener('storage', onStorageChange)
+    return () => {
+      clearTimeout(timeoutSync)
+      window.removeEventListener('firehouse_asistencias_updated', refrescar)
+      window.removeEventListener('storage', onStorageChange)
+    }
+  }, [cargarResumen])
+
+  const { total, desglose, corteAl, anio } = resumen
 
   return (
     <div className={`emergencias-resumen emergencias-resumen--${variante}`}>
-      {/* Total del año, destacado. */}
       <div className="emergencias-resumen__total">
         <span className="emergencias-resumen__numero">{total}</span>
         <span className="emergencias-resumen__label">
@@ -36,12 +66,9 @@ export default function EmergenciasResumen({ variante = 'publico' }) {
         <span className="emergencias-resumen__corte">Al {corteAl}</span>
       </div>
 
-      {/* Desglose por tipo, en números. */}
       <div className="emergencias-resumen__grid">
         {desglose.map((d, i) => {
           const Icono = ICONOS[d.icono] ?? IconoFuego
-          // Alterna el color del icono entre rojo y verde para
-          // reforzar la identidad dual de la compañía.
           const claseColor = i % 2 === 0 ? 'emergencias-tipo--rojo' : 'emergencias-tipo--verde'
           return (
             <div className={`emergencias-tipo ${claseColor}`} key={d.tipo}>

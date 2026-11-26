@@ -16,6 +16,7 @@ urlpatterns = [
 
     #Emergencias
     path('emergencias/listar/', views.listar_emergencias),
+    path('emergencias/resumen/', views.resumen_emergencias),
     path('emergencias/crear/', views.crear_emergencia),
     path('emergencias/eliminar/<str:id_emergencia>/', views.eliminar_emergencia),
     path('emergencias/eliminar/', views.eliminar_emergencia),

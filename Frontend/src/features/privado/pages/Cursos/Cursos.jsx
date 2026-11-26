@@ -1,6 +1,5 @@
 import { useState, useEffect } from 'react'
 import { useSesion } from '../../context/SesionContext'
-import { getRango } from '../../../../data/roles'
 import {
   IconoCurso, IconoCheck, IconoOjo, IconoCandado,
   IconoLapiz, IconoBasura, IconoPersona, IconoDescargaPDF,
@@ -196,9 +195,20 @@ export default function Cursos() {
     }
   }
 
+  const obtenerNombreCreador = (curso) => {
+    if (curso.oficial_nombre) {
+      return curso.oficial_rango
+        ? `${curso.oficial_rango} ${curso.oficial_nombre}`
+        : curso.oficial_nombre
+    }
+    if (curso.oficial_a_cargo && curso.oficial_a_cargo === rut && nombreCompleto) {
+      return rango ? `${rango} ${nombreCompleto}` : nombreCompleto
+    }
+    return curso.oficial_a_cargo || 'Oficial'
+  }
+
   const descargarPDF = (curso) => {
-    const creador = getRango(curso.oficial_a_cargo) || { numero: '', nombre: 'Oficial', persona: 'Oficial' }
-    descargarCursoPDF(curso, creador)
+    descargarCursoPDF(curso, obtenerNombreCreador(curso))
   }
 
   return (
@@ -237,7 +247,7 @@ export default function Cursos() {
       <div className="cursos-grid">
         {cursos.map((curso) => {
           const idActual = curso.id_curso || curso.id;
-          const creador = getRango(curso.oficial_a_cargo) || { numero: '', nombre: 'Oficial', persona: 'Oficial' }
+          const nombreCreador = obtenerNombreCreador(curso)
           const listaInscritos = curso.inscritos || [];
           const anotados = listaInscritos.length;
           
@@ -265,7 +275,7 @@ export default function Cursos() {
               </header>
 
               <p className="curso-card__creador">
-                {creador.numero ? `${creador.nombre} ${creador.persona}` : creador.persona} abrió este curso
+                {nombreCreador} abrió este curso
               </p>
 
               <div className="curso-card__datos">

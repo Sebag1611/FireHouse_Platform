@@ -304,6 +304,39 @@
   color: var(--rojo-claro);
 }
 
+/* Requisitos de seguridad de la contraseña */
+.modal-recuperar__requisitos {
+  background: rgba(0, 0, 0, 0.2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  padding: 10px 14px;
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.modal-recuperar__req-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.8rem;
+  color: var(--gris-tenue);
+  transition: color var(--transicion);
+}
+
+.modal-recuperar__req-item--cumple {
+  color: var(--disponible);
+}
+
+.modal-recuperar__req-icono {
+  font-weight: bold;
+  font-size: 0.85rem;
+  width: 14px;
+  display: inline-block;
+  text-align: center;
+}
+
 /* Reenviar código */
 .modal-recuperar__reenviar-box {
   text-align: center;

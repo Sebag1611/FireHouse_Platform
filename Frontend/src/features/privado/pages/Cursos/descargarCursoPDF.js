@@ -23,9 +23,16 @@ export function descargarCursoPDF(curso, creador) {
     ? `<ol>${curso.inscritos.map((n) => `<li>${n}</li>`).join('')}</ol>`
     : '<p><i>Sin inscritos por el momento.</i></p>'
 
-  const nombreCreador = creador
-    ? (creador.numero ? `${creador.nombre} ${creador.persona}` : creador.persona)
-    : 'Oficialidad'
+  const nombreCreador =
+    typeof creador === 'string'
+      ? creador
+      : creador
+        ? (creador.numero ? `${creador.nombre} ${creador.persona}` : creador.persona)
+        : 'Oficialidad'
+
+  const fechasCurso =
+    curso.fechas ||
+    (curso.fecha ? new Date(curso.fecha).toLocaleString('es-CL') : '—')
 
   const fechaEmision = new Date().toLocaleDateString('es-CL', {
     day: '2-digit', month: 'long', year: 'numeric',
@@ -81,7 +88,7 @@ export function descargarCursoPDF(curso, creador) {
 
       <div class="datos">
         <div><b>Estado:</b> <span class="tag">${estado}</span></div>
-        <div><b>Fechas:</b> ${curso.fechas}</div>
+        <div><b>Fechas:</b> ${fechasCurso}</div>
         <div><b>Cupos:</b> ${curso.inscritos.length} de ${curso.cupos}</div>
         <div><b>Abierto por:</b> ${nombreCreador}</div>
         <div><b>Descripción:</b> ${curso.descripcion || '—'}</div>

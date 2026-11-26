@@ -5,8 +5,10 @@ from rest_framework.decorators import api_view
 from rest_framework.response import Response
 from rest_framework.views import status
 from Operacion.serializers import *
-from datetime import datetime
+from datetime import datetime, timedelta, timezone as dt_timezone
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from django.db import transaction
+from django.db.models import Q
 
 # Create your views here.
 
@@ -113,7 +115,12 @@ def inscribir_bombero(request):
 @api_view(['GET'])
 def listar_cursos(request):
     # Traemos todos los cursos de la base de datos
-    cursos = Curso.objects.all().order_by('-fecha')
+    cursos = (
+        Curso.objects.select_related('oficial_a_cargo__rut')
+        .prefetch_related('inscritos__bombero__rut')
+        .all()
+        .order_by('-fecha')
+    )
     serializer = CursoSerializer(cursos, many=True)
     return Response(serializer.data)
 
@@ -184,6 +191,91 @@ def desinscribir_curso(request):
             {"error": f"Error del servidor: {str(e)}"},
             status=status.HTTP_500_INTERNAL_SERVER_ERROR
         )
+
+def _zona_chile_op():
+    try:
+        return ZoneInfo("America/Santiago")
+    except ZoneInfoNotFoundError:
+        return dt_timezone(timedelta(hours=-3))
+
+
+BASE_HISTORICA_ANUAL = {
+    2026: {
+        "Incendios": 98,
+        "Rescate": 64,
+        "HazMat": 39,
+        "Abastecimiento": 32,
+    }
+}
+
+
+def _clasificar_emergencia_resumen(clave, nombre):
+    c = str(clave or "").strip().upper()
+    n = str(nombre or "").strip().lower()
+
+    if c.startswith(("10-0", "10-1", "10-2", "10-7")) or any(
+        k in n for k in ("incend", "fuego", "pastizal", "forestal", "eléctric", "electric")
+    ):
+        return "Incendios"
+    if c.startswith(("10-3", "10-4")) or any(
+        k in n for k in ("rescate", "colisi", "atrapad", "vehicular", "altura")
+    ):
+        return "Rescate"
+    if c.startswith(("10-5", "10-6")) or any(
+        k in n for k in ("hazmat", "peligros", "gas", "derrame", "químic", "quimic")
+    ):
+        return "HazMat"
+    return "Abastecimiento"
+
+
+@api_view(['GET'])
+def resumen_emergencias(request):
+    try:
+        ahora_cl = datetime.now(_zona_chile_op())
+        anio_param = request.query_params.get('anio')
+        try:
+            anio = int(anio_param) if anio_param else ahora_cl.year
+        except (TypeError, ValueError):
+            anio = ahora_cl.year
+
+        emergencias_qs = Emergencia.objects.filter(
+            Q(fecha__year=anio) | Q(fecha__isnull=True)
+        ).only('clave', 'nombre', 'fecha')
+
+        base = BASE_HISTORICA_ANUAL.get(anio, {})
+        conteos = {
+            "Incendios": base.get("Incendios", 0),
+            "Rescate": base.get("Rescate", 0),
+            "HazMat": base.get("HazMat", 0),
+            "Abastecimiento": base.get("Abastecimiento", 0),
+        }
+        total = sum(conteos.values())
+
+        for e in emergencias_qs:
+            cat = _clasificar_emergencia_resumen(e.clave, e.nombre)
+            conteos[cat] += 1
+            total += 1
+
+        meses = [
+            "enero", "febrero", "marzo", "abril", "mayo", "junio",
+            "julio", "agosto", "septiembre", "octubre", "noviembre", "diciembre",
+        ]
+        corte_al = f"{ahora_cl.day} de {meses[ahora_cl.month - 1]} de {ahora_cl.year}"
+
+        return Response({
+            "anio": anio,
+            "corteAl": corte_al,
+            "total": total,
+            "desglose": [
+                {"tipo": "Incendios", "cantidad": conteos["Incendios"], "icono": "fuego"},
+                {"tipo": "Rescate", "cantidad": conteos["Rescate"], "icono": "rescate"},
+                {"tipo": "HazMat", "cantidad": conteos["HazMat"], "icono": "hazmat"},
+                {"tipo": "Abastecimiento", "cantidad": conteos["Abastecimiento"], "icono": "agua"},
+            ],
+        }, status=status.HTTP_200_OK)
+    except Exception as e:
+        return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
 
 #Emergencias
 @api_view(['GET'])
@@ -547,25 +639,38 @@ def listar_asistencias(request):
             if emergencia:
                 desps = despachos_por_emerg.get(emergencia.id_emergencia, [])
                 for d in desps:
+                    mat_id = d.id_material_mayor.id_material if d.id_material_mayor else "Sin carro"
+                    mat_nom = d.id_material_mayor.nombre if d.id_material_mayor else mat_id
                     despachos_list.append({
-                        "id": d.id_material_mayor.id_material,
-                        "nombre": d.id_material_mayor.nombre,
+                        "id": mat_id,
+                        "nombre": mat_nom,
                         "cupos": 6,
                         "hora_despacho": str(d.hora_despacho)[:5] if d.hora_despacho else ""
                     })
                     trips = trip_por_despacho.get(d.id_despacho, [])
                     for t in trips:
-                        tripulacion_map[t.rut.rut.rut] = {
-                            "unidad": d.id_material_mayor.id_material,
-                            "rol": t.funcion,
-                            "etiquetas": ["En Carro"]
-                        }
+                        rut_t = ""
+                        try:
+                            rut_t = t.rut.rut.rut if hasattr(t.rut, 'rut') and hasattr(t.rut.rut, 'rut') else str(getattr(t, 'rut_id', ''))
+                        except Exception:
+                            rut_t = str(getattr(t, 'rut_id', ''))
+
+                        if rut_t:
+                            tripulacion_map[rut_t] = {
+                                "unidad": mat_id,
+                                "rol": t.funcion or "Bombero",
+                                "etiquetas": ["En Carro"]
+                            }
 
             asistentes = asistencias_por_act.get(act.id_actividad, [])
             personal_data = []
             for asis in asistentes:
                 persona = asis.rut
-                t_info = tripulacion_map.get(persona.rut, {})
+                if not persona:
+                    continue
+                p_rut = persona.rut
+                p_nombre = f"{persona.nombres} {persona.apellidos}".strip() if persona.nombres else p_rut
+                t_info = tripulacion_map.get(p_rut, {})
                 etiquetas_val = t_info.get("etiquetas")
                 if not etiquetas_val:
                     if asis.estado in ["En Carro", "Al Lugar", "En La Compañía", "En Acto de Servicio", "En Junta de Oficiales", "En Junta de Comandancia", "En Central"]:
@@ -573,8 +678,8 @@ def listar_asistencias(request):
                     else:
                         etiquetas_val = ["En La Compañía"]
                 personal_data.append({
-                    "rut": persona.rut,
-                    "nombre": f"{persona.nombres} {persona.apellidos}".strip(),
+                    "rut": p_rut,
+                    "nombre": p_nombre,
                     "unidad": t_info.get("unidad", "Sin carro"),
                     "rol": t_info.get("rol", asis.estado or "Bombero"),
                     "etiquetas": etiquetas_val,

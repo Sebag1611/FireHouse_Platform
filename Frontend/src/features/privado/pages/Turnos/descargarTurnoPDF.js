@@ -3,12 +3,23 @@
  *
  * Sin librerías externas: abre una ventana con el turno maquetado
  * en HTML y lanza el diálogo de impresión del navegador, donde el
- * usuario elige "Guardar como PDF". Es la vía estándar y liviana
- * para producir un PDF desde el navegador.
+ * usuario elige "Guardar como PDF".
  *
  * @param {object} planilla - La planilla/turno a exportar.
- * @param {object} encargado - El rango (con persona y número) a cargo.
+ * @param {object} encargado - El oficial/encargado a cargo.
  */
+function formatearFechaCorta(iso) {
+  if (!iso) return ''
+  const d = new Date(`${iso.slice(0, 10)}T00:00:00`)
+  if (Number.isNaN(d.getTime())) return iso
+  return d.toLocaleDateString('es-CL', {
+    weekday: 'short',
+    day: '2-digit',
+    month: 'short',
+    year: 'numeric',
+  })
+}
+
 export function descargarTurnoPDF(planilla, encargado) {
   const ventana = window.open('', '_blank', 'width=800,height=600')
   if (!ventana) {
@@ -16,19 +27,37 @@ export function descargarTurnoPDF(planilla, encargado) {
     return
   }
 
+  const subtitulo =
+    planilla.subtitulo ||
+    (planilla.fecha_inicio && planilla.fecha_fin
+      ? `Del ${formatearFechaCorta(planilla.fecha_inicio)} al ${formatearFechaCorta(planilla.fecha_fin)}`
+      : '')
+
+  const encargadoTexto = encargado
+    ? encargado.nombre
+      ? `${encargado.rango ? `${encargado.rango} · ` : ''}${encargado.nombre}`
+      : `${encargado.numero ? `${encargado.numero} · ` : ''}${encargado.persona || ''}`
+    : 'Sin asignar'
+
   // Filas de la tabla de bloques.
-  const filasBloques = planilla.bloques
+  const filasBloques = (planilla.bloques || [])
     .map((b) => {
-      const cerrado = b.anotados.length >= b.cupos
+      const anotadosList = b.anotados || []
+      const cerrado = anotadosList.length >= b.cupos || b.estado === 'CERRADA'
       const nombres = cerrado
-        ? b.anotados.slice(0, b.cupos).join(', ')
+        ? anotadosList
+            .slice(0, b.cupos)
+            .map((a) => (typeof a === 'string' ? a : a.nombre))
+            .join(', ')
         : '<i>Cupos abiertos</i>'
+      const diaTexto = b.fecha ? formatearFechaCorta(b.fecha) : b.dia || ''
+      const horarioTexto = b.horario || (b.hora_inicio && b.hora_fin ? `${b.hora_inicio} a ${b.hora_fin}` : '')
       return `
         <tr>
-          <td>${b.dia}</td>
-          <td>${b.horario}</td>
-          <td style="text-align:center">${b.anotados.length}/${b.cupos}</td>
-          <td>${nombres}</td>
+          <td>${diaTexto}</td>
+          <td>${horarioTexto}</td>
+          <td style="text-align:center">${anotadosList.length}/${b.cupos}</td>
+          <td>${nombres || '<i>Sin inscritos</i>'}</td>
         </tr>`
     })
     .join('')
@@ -37,12 +66,14 @@ export function descargarTurnoPDF(planilla, encargado) {
   const tareas =
     planilla.tareas && planilla.tareas.length
       ? `<h3>Tareas correspondientes</h3><ul>${planilla.tareas
-          .map((t) => `<li>${t}</li>`)
+          .map((t) => `<li>${typeof t === 'string' ? t : t.texto}</li>`)
           .join('')}</ul>`
       : ''
 
   const fechaEmision = new Date().toLocaleDateString('es-CL', {
-    day: '2-digit', month: 'long', year: 'numeric',
+    day: '2-digit',
+    month: 'long',
+    year: 'numeric',
   })
 
   ventana.document.write(`
@@ -69,7 +100,7 @@ export function descargarTurnoPDF(planilla, encargado) {
         header { border-bottom: 2px solid #15663f; padding-bottom: 16px; margin-bottom: 20px; }
         h1 { color: #15663f; font-size: 24px; margin: 0 0 4px; text-transform: uppercase; }
         .sub { color: #555; font-size: 14px; }
-        .meta { display: flex; gap: 24px; margin: 16px 0; font-size: 14px; }
+        .meta { display: flex; gap: 24px; margin: 16px 0; font-size: 14px; flex-wrap: wrap; }
         .meta b { color: #15663f; }
         .tag {
           display: inline-block; padding: 3px 12px; border-radius: 12px;
@@ -95,17 +126,17 @@ export function descargarTurnoPDF(planilla, encargado) {
       <div class="cinta"></div>
       <header>
         <h1>${planilla.titulo}</h1>
-        <div class="sub">3ra Compañía de Bomberos de Calama · ${planilla.subtitulo}</div>
+        <div class="sub">3ra Compañía de Bomberos de Calama · ${subtitulo}</div>
       </header>
 
       <div class="meta">
         <div><b>Tipo:</b> <span class="tag">${planilla.tipo === 'nocturno' ? 'Nocturno' : 'Diurno'}</span></div>
-        <div><b>Encargado:</b> ${encargado.numero} · ${encargado.persona}</div>
+        <div><b>Encargado:</b> ${encargadoTexto}</div>
       </div>
 
       <table>
         <thead>
-          <tr><th>Día</th><th>Horario</th><th>Cupos</th><th>Personal asignado</th></tr>
+          <tr><th>Fecha</th><th>Horario</th><th>Cupos</th><th>Personal asignado</th></tr>
         </thead>
         <tbody>${filasBloques}</tbody>
       </table>

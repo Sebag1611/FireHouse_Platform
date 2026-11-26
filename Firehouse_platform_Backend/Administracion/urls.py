@@ -1,5 +1,5 @@
 from django.urls import path
-from Administracion import views
+from Administracion import views, views_guardias, views_comunicados
 
 urlpatterns = [
        # Gestión de usuarios
@@ -33,5 +33,23 @@ urlpatterns = [
     path('Postulaciones/crear/', views.postular, name='crear_postulacion'),
     path('Postulaciones/listar/', views.listar_postulaciones, name='listar_postulaciones'),
     path('Postulaciones/<int:id_postulacion>/resolver/', views.resolver_postulacion, name='resolver_postulacion'),
+
+    # Guardias y Turnos
+    path('guardias/listar/', views_guardias.listar_guardias, name='listar_guardias'),
+    path('guardias/activo/', views_guardias.guardia_activa_inicio, name='guardia_activa_inicio'),
+    path('guardias/crear/', views_guardias.crear_guardia, name='crear_guardia'),
+    path('guardias/inscribir/', views_guardias.inscribir_guardia, name='inscribir_guardia'),
+    path('guardias/desinscribir/', views_guardias.desinscribir_guardia, name='desinscribir_guardia'),
+    path('guardias/<int:id_encuesta>/encargado/', views_guardias.cambiar_encargado_planilla, name='cambiar_encargado_planilla'),
+    path('guardias/<int:id_encuesta>/eliminar/', views_guardias.eliminar_planilla_guardia, name='eliminar_planilla_guardia'),
+    path('guardias/bloque/<int:id_guardia>/editar/', views_guardias.editar_bloque_guardia, name='editar_bloque_guardia'),
+    path('guardias/bloque/<int:id_guardia>/eliminar/', views_guardias.eliminar_bloque_guardia, name='eliminar_bloque_guardia'),
+    path('guardias/tarea/<int:id_instruccion>/eliminar/', views_guardias.eliminar_tarea_guardia, name='eliminar_tarea_guardia'),
+
+    # Comunicados y Documentos
+    path('comunicados/', views_comunicados.listar_comunicados, name='listar_comunicados'),
+    path('comunicados/crear/', views_comunicados.crear_comunicado, name='crear_comunicado'),
+    path('comunicados/<int:id_comunicado>/archivo/', views_comunicados.ver_archivo_comunicado, name='ver_archivo_comunicado'),
+    path('comunicados/eliminar/<int:id_comunicado>/', views_comunicados.eliminar_comunicado, name='eliminar_comunicado'),
     
 ]

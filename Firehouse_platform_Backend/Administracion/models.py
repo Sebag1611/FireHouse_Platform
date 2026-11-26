@@ -336,3 +336,31 @@ class Postulacion(models.Model):
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre_completo} ({self.estado})"
+
+
+class Comunicado(models.Model):
+    TIPO_COMUNICADO = [
+        ("Protocolo", "Protocolo"),
+        ("Citación", "Citación"),
+        ("Circular", "Circular"),
+        ("Documento", "Documento"),
+        ("Comunicado", "Comunicado"),
+    ]
+
+    id_comunicado = models.AutoField(primary_key=True)
+    titulo = models.CharField(max_length=150)
+    tipo = models.CharField(max_length=50, choices=TIPO_COMUNICADO, default="Comunicado")
+    descripcion = models.TextField(blank=True, null=True)
+    nombre_archivo = models.CharField(max_length=255, blank=True, null=True)
+    tipo_mime = models.CharField(max_length=120, blank=True, null=True)
+    tamano_bytes = models.IntegerField(default=0)
+    archivo_contenido = models.TextField(blank=True, null=True)
+    fecha_publicacion = models.DateField(auto_now_add=True)
+    creado_por = models.ForeignKey(
+        Bombero,
+        on_delete=models.CASCADE,
+        db_column="RUT",
+    )
+
+    def __str__(self):
+        return self.titulo
