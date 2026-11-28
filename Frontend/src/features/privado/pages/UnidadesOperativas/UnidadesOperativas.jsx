@@ -1,10 +1,14 @@
-import { useState, useEffect } from 'react'
+import { Suspense, lazy, useState, useEffect } from 'react'
 // Eliminamos la importación de ESTADOS_OPERATIVOS si estaba en un archivo separado,
 // o puedes actualizar el archivo contenidoPublico.js con este nuevo diccionario.
 import { useSesion } from '../../context/SesionContext' 
 import { IconoUbicacion } from '../../../../components/ui/Icono'
+import MapaErrorBoundary from './MapaErrorBoundary'
+import ModalUbicacionUnidad from './ModalUbicacionUnidad'
 import '../../estilos-panel.css'
 import './UnidadesOperativas.css'
+
+const MapaMaterialMayor = lazy(() => import('./MapaMaterialMayor'))
 
 // 1. Definimos las claves exactas que espera tu base de datos (Django)
 const OPCIONES = ['disponible', 'emergencia', 'servicio', 'taller']
@@ -22,6 +26,7 @@ export default function UnidadesOperativas() {
   const API_URL = import.meta.env.VITE_API_URL; 
 
   const [unidades, setUnidades] = useState([])
+  const [unidadEditandoUbicacion, setUnidadEditandoUbicacion] = useState(null)
 
   const rangoActual = rango ? rango.toLowerCase() : ''
   const tipoActual = tipo ? tipo.toLowerCase() : ''
@@ -72,12 +77,54 @@ export default function UnidadesOperativas() {
     }
   }
 
+  const guardarUbicacion = async (id_material, { latitud, longitud }) => {
+    try {
+      const respuesta = await fetch(`${API_URL}/api/Operacion/MaterialMayor/${id_material}/editar/`, {
+        method: 'PUT',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ latitud, longitud }),
+      })
+
+      const data = await respuesta.json().catch(() => ({}))
+      if (!respuesta.ok) {
+        return { ok: false, error: data.error || 'El backend rechazó la actualización de coordenadas.' }
+      }
+
+      const actualizada = data.data || {}
+      setUnidades((prev) =>
+        prev.map((u) =>
+          u.id_material === id_material
+            ? {
+                ...u,
+                latitud: actualizada.latitud !== undefined ? actualizada.latitud : latitud,
+                longitud: actualizada.longitud !== undefined ? actualizada.longitud : longitud,
+              }
+            : u
+        )
+      )
+      setUnidadEditandoUbicacion(null)
+      return { ok: true }
+    } catch (error) {
+      console.error('Error al actualizar coordenadas de unidad:', error)
+      return { ok: false, error: 'Error de conexión con el servidor.' }
+    }
+  }
+
   return (
     <>
       <div className="vista-head">
         <h1>Material Mayor</h1>
         <p>Pizarra operativa: estado y ubicación de las unidades en tiempo real.</p>
       </div>
+
+      <MapaErrorBoundary>
+        <Suspense fallback={<div className="mapa-cargando">Cargando mapa operativo...</div>}>
+          <MapaMaterialMayor unidades={unidades} />
+        </Suspense>
+      </MapaErrorBoundary>
+
       <div className="unidades-panel-grid">
         {unidades.map((u) => {
           // Normalizamos el estado que viene de la BD a minúsculas para que coincida con el diccionario
@@ -94,16 +141,6 @@ export default function UnidadesOperativas() {
               <h3>{u.nombre}</h3>
               <span className="unidad-panel-card__tipo">{u.especialidad || 'Sin especialidad'}</span>
               
-              <div className="mapa-mock">
-                <div className="mapa-mock__grid" />
-                <span className="mapa-mock__pin" style={{ color: est.color }}>
-                  <IconoUbicacion width={26} />
-                </span>
-                <span className="mapa-mock__label">
-                  {puedeMover ? 'Cuartel · sector norte' : 'Ubicación registrada'}
-                </span>
-              </div>
-              
               {puedeCambiar ? (
                 <div className="unidad-panel-card__acciones">
                   <label>Cambiar estado</label>
@@ -118,7 +155,12 @@ export default function UnidadesOperativas() {
                     ))}
                   </select>
                   {puedeMover && (
-                    <button className="btn-mini" style={{ marginTop: 8, width: '100%' }}>
+                    <button
+                      type="button"
+                      className="btn-mini"
+                      style={{ marginTop: 8, width: '100%' }}
+                      onClick={() => setUnidadEditandoUbicacion(u)}
+                    >
                       <IconoUbicacion width={14} /> Mover ubicación
                     </button>
                   )}
@@ -132,6 +174,14 @@ export default function UnidadesOperativas() {
           )
         })}
       </div>
+
+      {unidadEditandoUbicacion && (
+        <ModalUbicacionUnidad
+          unidad={unidadEditandoUbicacion}
+          onGuardar={guardarUbicacion}
+          onCerrar={() => setUnidadEditandoUbicacion(null)}
+        />
+      )}
     </>
   )
 }

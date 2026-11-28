@@ -31,6 +31,25 @@ class EmergenciaSerializer(serializers.ModelSerializer):
         fields = '__all__'
 
 class MaterialMayorSerializer(serializers.ModelSerializer):
+    latitud = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        coerce_to_string=False,
+        required=False,
+        allow_null=True,
+        min_value=-90,
+        max_value=90,
+    )
+    longitud = serializers.DecimalField(
+        max_digits=9,
+        decimal_places=6,
+        coerce_to_string=False,
+        required=False,
+        allow_null=True,
+        min_value=-180,
+        max_value=180,
+    )
+
     class Meta:
         model = MaterialMayor
         fields = '__all__'
@@ -55,6 +74,7 @@ class TripulacionSerializer(serializers.ModelSerializer):
 class CursoSerializer(serializers.ModelSerializer):
     # Creamos un campo extra para enviar el listado de nombres de los inscritos
     inscritos = serializers.SerializerMethodField()
+    inscritos_ruts = serializers.SerializerMethodField()
     oficial_nombre = serializers.SerializerMethodField()
     oficial_rango = serializers.SerializerMethodField()
 
@@ -70,12 +90,22 @@ class CursoSerializer(serializers.ModelSerializer):
             'cupos',
             'estado',
             'inscritos',
+            'inscritos_ruts',
         ]
 
     def get_inscritos(self, obj):
-        # Esto busca todos los bomberos inscritos en este curso específico
-        # Asume que tu modelo Bombero tiene un campo que lo identifica (ej: __str__ o 'nombre')
-        return [inscripcion.bombero.__str__() for inscripcion in obj.inscritos.all()]
+        nombres = []
+        for inscripcion in obj.inscritos.all():
+            bombero = inscripcion.bombero
+            if bombero and bombero.rut:
+                p = bombero.rut
+                nombres.append(f"{p.nombres} {p.apellidos}".strip())
+            elif bombero:
+                nombres.append(str(bombero))
+        return nombres
+
+    def get_inscritos_ruts(self, obj):
+        return [inscripcion.bombero.rut_id for inscripcion in obj.inscritos.all() if inscripcion.bombero]
 
     def get_oficial_nombre(self, obj):
         if obj.oficial_a_cargo and obj.oficial_a_cargo.rut:

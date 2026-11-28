@@ -1,8 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSesion } from '../../context/SesionContext'
 import {
   IconoCurso, IconoCheck, IconoOjo, IconoCandado,
   IconoLapiz, IconoBasura, IconoPersona, IconoDescargaPDF,
+  IconoAlerta, IconoCerrar,
 } from '../../../../components/ui/Icono'
 import FormCurso from './FormCurso'
 import { descargarCursoPDF } from './descargarCursoPDF'
@@ -24,6 +25,25 @@ export default function Cursos() {
 
   const [cursos, setCursos] = useState([])
   const [editando, setEditando] = useState(null)
+  const [procesandoCurso, setProcesandoCurso] = useState(null)
+  const [confirmacion, setConfirmacion] = useState(null)
+  const [procesandoModal, setProcesandoModal] = useState(false)
+  const [toast, setToast] = useState(null)
+  const timerToastRef = useRef(null)
+
+  const mostrarToast = useCallback((mensaje, tipoToast = 'exito') => {
+    if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    setToast({ mensaje, tipo: tipoToast })
+    timerToastRef.current = setTimeout(() => {
+      setToast(null)
+    }, 3500)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    }
+  }, [])
 
   // ==========================================
   // 1. GET: OBTENER CURSOS AL CARGAR LA VISTA
@@ -45,85 +65,139 @@ export default function Cursos() {
 
 
   // ==========================================
-  // 2. POST: INSCRIBIR BOMBERO
+  // 2. POST / DELETE: INSCRIBIR Y DESINSCRIBIR BOMBERO
   // ==========================================
-  const estoyInscrito = (curso) => curso.inscritos?.includes(nombreCompleto)
+  const estoyInscrito = (curso) => {
+    if (!curso) return false
+    if (rut && Array.isArray(curso.inscritos_ruts) && curso.inscritos_ruts.includes(rut)) {
+      return true
+    }
+    const lista = curso.inscritos || []
+    if (!nombreCompleto) return false
+    return lista.some((n) => n === nombreCompleto || n === `Bombero: ${nombreCompleto}`)
+  }
 
-  const alternarInscripcion = async (idCurso) => {
-    const cursoActual = cursos.find(c => c.id_curso === idCurso || c.id === idCurso);
-    const yaEsta = estoyInscrito(cursoActual);
-
-    if (yaEsta) {
-      if (!window.confirm("¿Seguro que deseas anular tu inscripción a este curso?")) return;
-
-      try {
-        const respuesta = await fetch(`${API_URL}/api/Operacion/cursos/desinscribir/`, {
-          method: 'DELETE',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            id_curso: idCurso,
-            rut_bombero: rut 
-          })
-        });
-
-        if (respuesta.ok) {
-          setCursos((prev) =>
-            prev.map((c) => {
-              const currId = c.id_curso || c.id;
-              if (currId !== idCurso) return c;
-              
-              // Filtramos para quitar el nombre del usuario actual
-              const nuevosInscritos = (c.inscritos || []).filter(nombre => nombre !== nombreCompleto);
-              
-              return {
-                ...c,
-                inscritos: nuevosInscritos,
-                // Si al salir se libera un cupo, reabrimos el curso visualmente
-                estado: nuevosInscritos.length < c.cupos ? "ABIERTO" : c.estado
-              }
-            })
-          );
-        } else {
-          const errorData = await respuesta.json();
-          alert(`Error al desinscribir: ${errorData.error}`);
-        }
-      } catch (error) {
-        console.error("Error al desinscribirse:", error);
-      }
-      return;
+  const ejecutarDesinscripcion = async (curso) => {
+    const idCurso = curso.id_curso || curso.id
+    const lista = curso.inscritos || []
+    if (curso.estado === 'CERRADO' || lista.length >= curso.cupos) {
+      setConfirmacion(null)
+      mostrarToast('El curso ya está cerrado y no permite desinscribirse.', 'error')
+      return
     }
 
     try {
-      const respuesta = await fetch(`${API_URL}/api/Operacion/cursos/inscribir/`, { 
-        method: 'POST',
+      setProcesandoModal(true)
+      setProcesandoCurso(idCurso)
+      const respuesta = await fetch(`${API_URL}/api/Operacion/cursos/desinscribir/`, {
+        method: 'DELETE',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           id_curso: idCurso,
-          rut_bombero: rut 
-        })
-      });
+          rut_bombero: rut,
+        }),
+      })
 
       if (respuesta.ok) {
         setCursos((prev) =>
           prev.map((c) => {
-            const currId = c.id_curso || c.id;
-            if (currId !== idCurso) return c;
-            
-            const nuevosInscritos = [...(c.inscritos || []), nombreCompleto];
+            const currId = c.id_curso || c.id
+            if (currId !== idCurso) return c
+
+            const nuevosInscritos = (c.inscritos || []).filter(
+              (nombre) => nombre !== nombreCompleto && nombre !== `Bombero: ${nombreCompleto}`
+            )
+            const nuevosRuts = (c.inscritos_ruts || []).filter((r) => r !== rut)
+
             return {
               ...c,
               inscritos: nuevosInscritos,
-              // Si se llenó con esta inscripción, lo cerramos visualmente
-              estado: nuevosInscritos.length >= c.cupos ? "CERRADO" : c.estado
+              inscritos_ruts: nuevosRuts,
             }
           })
         )
+        setConfirmacion(null)
+        mostrarToast(`Inscripción anulada en «${curso.nombre}».`)
       } else {
-        const errorData = await respuesta.json();
-        alert(`Error: ${errorData.error}`);
+        const errorData = await respuesta.json().catch(() => ({}))
+        setConfirmacion(null)
+        mostrarToast(errorData.error || 'No se pudo anular la inscripción.', 'error')
       }
     } catch (error) {
-      console.error("Error al inscribirse:", error);
+      console.error('Error al desinscribirse:', error)
+      mostrarToast('Error de conexión al anular tu inscripción.', 'error')
+    } finally {
+      setProcesandoCurso(null)
+      setProcesandoModal(false)
+    }
+  }
+
+  const solicitarDesinscripcion = (curso) => {
+    const lista = curso.inscritos || []
+    if (curso.estado === 'CERRADO' || lista.length >= curso.cupos) {
+      mostrarToast('El curso ya está cerrado y no permite desinscribirse.', 'error')
+      return
+    }
+
+    setConfirmacion({
+      variante: 'desinscribir',
+      titulo: '¿Anular tu inscripción al curso?',
+      subtitulo: `${curso.nombre} · ${new Date(curso.fecha).toLocaleString()}`,
+      detalle: 'Se liberará tu cupo para que otro voluntario pueda inscribirse.',
+      textoConfirmar: 'Sí, desinscribirme',
+      textoCancelar: 'Mantener inscripción',
+      onConfirmar: () => ejecutarDesinscripcion(curso),
+    })
+  }
+
+  const inscribirseACurso = async (curso) => {
+    const idCurso = curso.id_curso || curso.id
+    if (procesandoCurso === idCurso) return
+
+    try {
+      setProcesandoCurso(idCurso)
+      const respuesta = await fetch(`${API_URL}/api/Operacion/cursos/inscribir/`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          id_curso: idCurso,
+          rut_bombero: rut,
+        }),
+      })
+
+      if (respuesta.ok) {
+        setCursos((prev) =>
+          prev.map((c) => {
+            const currId = c.id_curso || c.id
+            if (currId !== idCurso) return c
+
+            const actuales = c.inscritos || []
+            const rutsActuales = c.inscritos_ruts || []
+            const nuevosInscritos = actuales.includes(nombreCompleto)
+              ? actuales
+              : [...actuales, nombreCompleto]
+            const nuevosRuts = rut && !rutsActuales.includes(rut)
+              ? [...rutsActuales, rut]
+              : rutsActuales
+
+            return {
+              ...c,
+              inscritos: nuevosInscritos,
+              inscritos_ruts: nuevosRuts,
+              estado: nuevosInscritos.length >= c.cupos ? 'CERRADO' : c.estado,
+            }
+          })
+        )
+        mostrarToast(`Inscripción confirmada en «${curso.nombre}».`)
+      } else {
+        const errorData = await respuesta.json().catch(() => ({}))
+        mostrarToast(errorData.error || 'No se pudo completar la inscripción.', 'error')
+      }
+    } catch (error) {
+      console.error('Error al inscribirse:', error)
+      mostrarToast('Error de conexión al inscribirte en el curso.', 'error')
+    } finally {
+      setProcesandoCurso(null)
     }
   }
 
@@ -161,17 +235,20 @@ export default function Cursos() {
 
         if (esNuevo) {
           setCursos((prev) => [cursoGuardado, ...prev]);
+          mostrarToast(`Curso «${cursoGuardado.nombre}» abierto correctamente.`);
         } else {
           setCursos((prev) => prev.map((c) => (c.id_curso === cursoGuardado.id_curso ? cursoGuardado : c)));
+          mostrarToast(`Curso «${cursoGuardado.nombre}» actualizado correctamente.`);
         }
         setEditando(null);
       } else {
-        const errorData = await respuesta.json();
+        const errorData = await respuesta.json().catch(() => ({}));
         console.error("Error del backend:", errorData);
-        alert("Hubo un problema al guardar el curso en la base de datos. Revisa la consola.");
+        mostrarToast(errorData.error || 'No se pudo guardar el curso en la base de datos.', 'error');
       }
     } catch (error) {
       console.error("Error al guardar el curso:", error);
+      mostrarToast('Error de conexión al guardar el curso.', 'error');
     }
   }
 
@@ -179,20 +256,40 @@ export default function Cursos() {
   // ==========================================
   // 4. DELETE: ELIMINAR CURSO
   // ==========================================
-  const eliminarCurso = async (idCurso) => {
-    if (!window.confirm('¿Eliminar este curso? Esta acción no se puede deshacer.')) return
-    
+  const ejecutarEliminarCurso = async (curso) => {
+    const idCurso = curso.id_curso || curso.id
     try {
+      setProcesandoModal(true)
       const respuesta = await fetch(`${API_URL}/api/Operacion/cursos/eliminar/${idCurso}/`, {
-        method: 'DELETE'
-      });
+        method: 'DELETE',
+      })
 
       if (respuesta.ok) {
         setCursos((prev) => prev.filter((c) => c.id_curso !== idCurso && c.id !== idCurso))
+        setConfirmacion(null)
+        mostrarToast(`Curso «${curso.nombre}» eliminado correctamente.`)
+      } else {
+        const errorData = await respuesta.json().catch(() => ({}))
+        mostrarToast(errorData.error || 'No se pudo eliminar el curso.', 'error')
       }
     } catch (error) {
-      console.error("Error al eliminar el curso:", error);
+      console.error('Error al eliminar el curso:', error)
+      mostrarToast('Error de conexión al eliminar el curso.', 'error')
+    } finally {
+      setProcesandoModal(false)
     }
+  }
+
+  const eliminarCurso = (curso) => {
+    setConfirmacion({
+      variante: 'eliminar',
+      titulo: '¿Eliminar este curso?',
+      subtitulo: `${curso.nombre} · ${new Date(curso.fecha).toLocaleString()}`,
+      detalle: 'Se eliminarán el curso y sus inscripciones asociadas de forma permanente.',
+      textoConfirmar: 'Sí, eliminar curso',
+      textoCancelar: 'Cancelar',
+      onConfirmar: () => ejecutarEliminarCurso(curso),
+    })
   }
 
   const obtenerNombreCreador = (curso) => {
@@ -325,12 +422,36 @@ export default function Cursos() {
                     <IconoDescargaPDF width={13} /> PDF
                   </button>
                 )}
-                {puedeInscribirse && (!cerrado || inscrito) && (
+                {puedeInscribirse && inscrito && (
+                  <>
+                    <button
+                      type="button"
+                      className="btn-mini btn-mini--inscrito"
+                      disabled
+                      aria-label="Ya estás inscrito en este curso"
+                    >
+                      <IconoCheck width={13} /> Ya estás inscrito
+                    </button>
+                    {!cerrado && (
+                      <button
+                        type="button"
+                        className="btn-mini btn-mini--peligro"
+                        onClick={() => solicitarDesinscripcion(curso)}
+                        disabled={procesandoCurso === idActual}
+                      >
+                        Desinscribirse
+                      </button>
+                    )}
+                  </>
+                )}
+                {puedeInscribirse && !inscrito && !cerrado && (
                   <button
-                    className={`btn-mini ${inscrito ? 'btn-mini--peligro' : 'btn-mini--primario'}`}
-                    onClick={() => alternarInscripcion(idActual)}
+                    type="button"
+                    className="btn-mini btn-mini--primario"
+                    onClick={() => inscribirseACurso(curso)}
+                    disabled={procesandoCurso === idActual}
                   >
-                    {inscrito ? 'Anular inscripción' : 'Inscribirme'}
+                    {procesandoCurso === idActual ? 'Inscribiendo...' : 'Inscribirme'}
                   </button>
                 )}
                 {gestiona && (
@@ -338,7 +459,7 @@ export default function Cursos() {
                     <button className="btn-mini" onClick={() => setEditando(curso)}>
                       <IconoLapiz width={13} /> Editar
                     </button>
-                    <button className="btn-mini btn-mini--peligro" onClick={() => eliminarCurso(idActual)}>
+                    <button className="btn-mini btn-mini--peligro" onClick={() => eliminarCurso(curso)}>
                       <IconoBasura width={13} /> Eliminar
                     </button>
                   </>
@@ -355,6 +476,83 @@ export default function Cursos() {
           onGuardar={guardarCurso}
           onCerrar={() => setEditando(null)}
         />
+      )}
+
+      {confirmacion && (
+        <div className="curso-modal-fondo" onClick={() => !procesandoModal && setConfirmacion(null)}>
+          <div
+            className="curso-modal curso-modal--peligro"
+            onClick={(e) => e.stopPropagation()}
+            role="dialog"
+            aria-modal="true"
+          >
+            <button
+              type="button"
+              className="curso-modal__cerrar"
+              onClick={() => setConfirmacion(null)}
+              disabled={procesandoModal}
+              aria-label="Cerrar"
+            >
+              <IconoCerrar width={18} />
+            </button>
+
+            <div className="curso-modal__icono curso-modal__icono--peligro">
+              {confirmacion.variante === 'eliminar' ? (
+                <IconoBasura width={26} />
+              ) : (
+                <IconoCurso width={26} />
+              )}
+            </div>
+
+            <h3 className="curso-modal__titulo">{confirmacion.titulo}</h3>
+
+            {confirmacion.subtitulo && (
+              <div className="curso-modal__chip">
+                <strong>{confirmacion.subtitulo}</strong>
+              </div>
+            )}
+
+            {confirmacion.detalle && (
+              <p className="curso-modal__detalle">{confirmacion.detalle}</p>
+            )}
+
+            <div className="curso-modal__acciones">
+              <button
+                type="button"
+                className="btn btn-fantasma curso-modal__btn"
+                onClick={() => setConfirmacion(null)}
+                disabled={procesandoModal}
+              >
+                {confirmacion.textoCancelar}
+              </button>
+              <button
+                type="button"
+                className="btn curso-modal__btn curso-modal__btn--peligro"
+                onClick={confirmacion.onConfirmar}
+                disabled={procesandoModal}
+              >
+                {procesandoModal ? 'Procesando...' : confirmacion.textoConfirmar}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {toast && (
+        <div className={`curso-toast ${toast.tipo === 'error' ? 'curso-toast--error' : ''}`} role="status">
+          <span className="curso-toast__icono">
+            {toast.tipo === 'error' ? <IconoAlerta width={20} /> : <IconoCheck width={20} />}
+          </span>
+          <span className="curso-toast__texto">{toast.mensaje}</span>
+          <button
+            type="button"
+            className="curso-toast__cerrar"
+            onClick={() => setToast(null)}
+            aria-label="Cerrar notificación"
+          >
+            <IconoCerrar width={15} />
+          </button>
+        </div>
       )}
     </>
   )

@@ -2,6 +2,7 @@ from django.test import TestCase
 from rest_framework.test import APIClient
 
 from Administracion.models import Bombero, Persona
+from Operacion.models import MaterialMayor
 
 
 class CursoCreadorSerializerTestCase(TestCase):
@@ -90,3 +91,125 @@ class CursoCreadorSerializerTestCase(TestCase):
         self.assertEqual(desglose["Rescate"], 65)
         self.assertEqual(desglose["HazMat"], 39)
         self.assertEqual(desglose["Abastecimiento"], 32)
+
+    def test_material_mayor_expone_y_actualiza_coordenadas(self):
+        MaterialMayor.objects.create(
+            id_material="B-3",
+            nombre="Bomba 3",
+            especialidad="Agua",
+            marca="Rosenbauer",
+            descripcion="Unidad de agua",
+            anio=2022,
+            estado="disponible",
+        )
+
+        # Listar expone latitud y longitud (inicialmente None)
+        res_listar = self.client.get("/api/Operacion/MaterialMayor/listar/")
+        self.assertEqual(res_listar.status_code, 200)
+        self.assertEqual(len(res_listar.json()), 1)
+        self.assertIsNone(res_listar.json()[0]["latitud"])
+        self.assertIsNone(res_listar.json()[0]["longitud"])
+
+        # Actualizar coordenadas via endpoint existente de edición parcial
+        res_edit = self.client.put(
+            "/api/Operacion/MaterialMayor/B-3/editar/",
+            {"latitud": -22.4567, "longitud": -68.9237},
+            format="json",
+        )
+        self.assertEqual(res_edit.status_code, 200)
+        self.assertAlmostEqual(res_edit.json()["data"]["latitud"], -22.4567, places=4)
+        self.assertAlmostEqual(res_edit.json()["data"]["longitud"], -68.9237, places=4)
+
+        # Obtener y Listar devuelven las coordenadas numéricas actualizadas
+        res_obtener = self.client.get("/api/Operacion/MaterialMayor/?id_material=B-3")
+        self.assertEqual(res_obtener.status_code, 200)
+        self.assertAlmostEqual(res_obtener.json()["latitud"], -22.4567, places=4)
+        self.assertAlmostEqual(res_obtener.json()["longitud"], -68.9237, places=4)
+
+        res_listar_despues = self.client.get("/api/Operacion/MaterialMayor/listar/")
+        self.assertEqual(res_listar_despues.status_code, 200)
+        self.assertAlmostEqual(res_listar_despues.json()[0]["latitud"], -22.4567, places=4)
+        self.assertAlmostEqual(res_listar_despues.json()[0]["longitud"], -68.9237, places=4)
+
+        # Coordenada fuera de rango falla con 400
+        res_invalida = self.client.put(
+            "/api/Operacion/MaterialMayor/B-3/editar/",
+            {"latitud": -95.0, "longitud": -68.9237},
+            format="json",
+        )
+        self.assertEqual(res_invalida.status_code, 400)
+
+    def test_inscribir_y_desinscribir_curso_expone_ruts_y_bloquea_cerrado(self):
+        # 1. Curso con 2 cupos: permite inscribirse y desinscribirse mientras sigue abierto
+        res_crear_abierto = self.client.post(
+            "/api/Operacion/Cursos/crear/",
+            {
+                "nombre": "Curso Trauma",
+                "fecha": "2026-12-05T10:00:00Z",
+                "cupos": 2,
+                "estado": "ABIERTO",
+                "oficial_a_cargo": self.persona.rut,
+            },
+            format="json",
+        )
+        self.assertEqual(res_crear_abierto.status_code, 201)
+        id_abierto = res_crear_abierto.json()["data"]["id_curso"]
+
+        res_ins = self.client.post(
+            "/api/Operacion/cursos/inscribir/",
+            {"id_curso": id_abierto, "rut_bombero": self.persona.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins.status_code, 201)
+
+        # Volver a inscribirse retorna 400 en vez de 500
+        res_dup = self.client.post(
+            "/api/Operacion/cursos/inscribir/",
+            {"id_curso": id_abierto, "rut_bombero": self.persona.rut},
+            format="json",
+        )
+        self.assertEqual(res_dup.status_code, 400)
+
+        res_listar = self.client.get("/api/Operacion/cursos/")
+        self.assertEqual(res_listar.status_code, 200)
+        curso = res_listar.json()[0]
+        self.assertEqual(curso["estado"], "ABIERTO")
+        self.assertEqual(curso["inscritos"], ["Ivan Villagra Pacan"])
+        self.assertEqual(curso["inscritos_ruts"], [self.persona.rut])
+
+        # Al seguir abierto permite desinscribirse
+        res_des = self.client.delete(
+            "/api/Operacion/cursos/desinscribir/",
+            {"id_curso": id_abierto, "rut_bombero": self.persona.rut},
+            format="json",
+        )
+        self.assertEqual(res_des.status_code, 200)
+
+        # 2. Curso con 1 cupo: al inscribirse se cierra y ya no permite desinscribirse
+        res_crear_cerrado = self.client.post(
+            "/api/Operacion/Cursos/crear/",
+            {
+                "nombre": "Curso HazMat",
+                "fecha": "2026-12-06T10:00:00Z",
+                "cupos": 1,
+                "estado": "ABIERTO",
+                "oficial_a_cargo": self.persona.rut,
+            },
+            format="json",
+        )
+        self.assertEqual(res_crear_cerrado.status_code, 201)
+        id_cerrado = res_crear_cerrado.json()["data"]["id_curso"]
+
+        res_ins_llena = self.client.post(
+            "/api/Operacion/cursos/inscribir/",
+            {"id_curso": id_cerrado, "rut_bombero": self.persona.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins_llena.status_code, 201)
+
+        res_des_cerrado = self.client.delete(
+            "/api/Operacion/cursos/desinscribir/",
+            {"id_curso": id_cerrado, "rut_bombero": self.persona.rut},
+            format="json",
+        )
+        self.assertEqual(res_des_cerrado.status_code, 400)

@@ -153,23 +153,24 @@ export default function Postular() {
     setEnviando(true)
 
     try {
-      const payload = {
-        rut: datos.rut,
-        nombre_completo: datos.nombre,
-        correo: datos.email,
-        telefono: datos.telefono,
-        numero_documento: datos.numero_documento,
-        fecha_nacimiento: datos.fecha_nacimiento,
-        motivacion: datos.motivacion,
-        doc_cedula: archivos.cedula?.name || 'cedula_adjunta.pdf',
-        doc_antecedentes: archivos.antecedentes?.name || 'antecedentes_adjuntos.pdf',
-        doc_salud: archivos.salud?.name || 'salud_adjunta.pdf'
-      }
+      const formData = new FormData()
+      formData.append('rut', datos.rut)
+      formData.append('nombre_completo', datos.nombre)
+      formData.append('correo', datos.email)
+      formData.append('telefono', datos.telefono)
+      formData.append('numero_documento', datos.numero_documento)
+      formData.append('fecha_nacimiento', datos.fecha_nacimiento)
+      formData.append('motivacion', datos.motivacion)
+      formData.append('doc_cedula', archivos.cedula?.name || 'cedula_adjunta.pdf')
+      formData.append('doc_antecedentes', archivos.antecedentes?.name || 'antecedentes_adjuntos.pdf')
+      formData.append('doc_salud', archivos.salud?.name || 'salud_adjunta.pdf')
+      if (archivos.cedula) formData.append('archivo_cedula', archivos.cedula)
+      if (archivos.antecedentes) formData.append('archivo_antecedentes', archivos.antecedentes)
+      if (archivos.salud) formData.append('archivo_salud', archivos.salud)
 
       const res = await fetch(`${apiUrl}/api/Administracion/Postulaciones/crear/`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
+        body: formData
       })
 
       const data = await res.json()

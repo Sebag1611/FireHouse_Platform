@@ -36,7 +36,9 @@ def Obtener_Material_Mayor(request):
         "marca": serializer.data.get("marca"),
         "descripcion": serializer.data.get("descripcion"),
         "anio": serializer.data.get("anio"),
-        "estado": serializer.data.get("estado")
+        "estado": serializer.data.get("estado"),
+        "latitud": serializer.data.get("latitud"),
+        "longitud": serializer.data.get("longitud"),
     }
     
     return Response(datos_especificos, status=status.HTTP_200_OK)
@@ -55,7 +57,9 @@ def Listar_Material_Mayor(request):
             "marca": item.get("marca"),
             "descripcion": item.get("descripcion"),
             "anio": item.get("anio"),
-            "estado": item.get("estado")
+            "estado": item.get("estado"),
+            "latitud": item.get("latitud"),
+            "longitud": item.get("longitud"),
         }
         for item in serializer.data
     ]
@@ -88,7 +92,11 @@ def inscribir_bombero(request):
 
     curso = Curso.objects.get(id_curso=curso_id)
 
-    # 1. Verificar si ya está cerrado
+    # 1. Verificar si ya está inscrito
+    if Inscripcion_Curso.objects.filter(curso=curso, bombero_id=bombero_rut).exists():
+        return Response({"error": "Ya estás inscrito en este curso."}, status=status.HTTP_400_BAD_REQUEST)
+
+    # 2. Verificar si ya está cerrado
     if curso.estado == "CERRADO":
         return Response({"error": "El curso ya está cerrado."}, status=status.HTTP_400_BAD_REQUEST)
 
@@ -171,10 +179,16 @@ def desinscribir_curso(request):
         )
 
     try:
-        inscripcion = Inscripcion_Curso.objects.get(
+        inscripcion = Inscripcion_Curso.objects.select_related('curso').get(
             bombero_id=rut_bombero,
             curso_id=id_curso
         )
+        curso = inscripcion.curso
+        if curso.estado == "CERRADO" or curso.inscritos.count() >= curso.cupos:
+            return Response(
+                {"error": "El curso ya está cerrado y no permite desinscribirse."},
+                status=status.HTTP_400_BAD_REQUEST
+            )
         inscripcion.delete()
         
         return Response(

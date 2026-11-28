@@ -1,5 +1,12 @@
 import { useState, useEffect } from 'react'
 import { IconoCerrar, IconoCheck, IconoCalendario } from '../../../../components/ui/Icono'
+import {
+  formatearISO,
+  hoyISO,
+  sumarDiasISO,
+  bloquesSeSuperponen,
+  encontrarIndicesSuperpuestos,
+} from './horariosGuardia'
 
 const TAREAS_SUGERIDAS = [
   'Revisión de material mayor y menor',
@@ -13,24 +20,6 @@ const FRANJAS_DIURNO = [
   { hora_inicio: '13:30', hora_fin: '17:30', cupos: 4 },
   { hora_inicio: '17:30', hora_fin: '21:30', cupos: 4 },
 ]
-
-function formatearISO(fecha) {
-  const y = fecha.getFullYear()
-  const m = String(fecha.getMonth() + 1).padStart(2, '0')
-  const d = String(fecha.getDate()).padStart(2, '0')
-  return `${y}-${m}-${d}`
-}
-
-function hoyISO() {
-  return formatearISO(new Date())
-}
-
-function sumarDiasISO(iso, dias) {
-  const base = new Date(`${iso}T00:00:00`)
-  if (Number.isNaN(base.getTime())) return hoyISO()
-  base.setDate(base.getDate() + dias)
-  return formatearISO(base)
-}
 
 export default function FormCrearGuardia({ rutActual, encargados = [], onCrear, onCerrar }) {
   const inicioInicial = hoyISO()
@@ -151,16 +140,55 @@ export default function FormCrearGuardia({ rutActual, encargados = [], onCrear, 
     setError('')
   }
 
-  const agregarBloque = () => {
-    const ultimaFecha = bloques.length > 0 ? bloques[bloques.length - 1].fecha : fechaInicio
-    const siguiente = ultimaFecha && fechaFin && ultimaFecha < fechaFin
-      ? sumarDiasISO(ultimaFecha, 1)
-      : (fechaInicio || hoyISO())
-    setBloques((prev) => [...prev, crearBloqueVacio(siguiente, tipo)])
+  const buscarSiguienteBloqueLibre = () => {
+    const inicioStr = fechaInicio || hoyISO()
+    const finStr = fechaFin && fechaFin >= inicioStr ? fechaFin : inicioStr
+    const inicioDate = new Date(`${inicioStr}T00:00:00`)
+    const finDate = new Date(`${finStr}T00:00:00`)
+    const totalDias = Math.min(Math.max(Math.floor((finDate - inicioDate) / 86400000) + 1, 1), 31)
+
+    const ultimaFecha = bloques.length > 0 ? bloques[bloques.length - 1].fecha : inicioStr
+    const fechasOrdenadas = []
+    for (let i = 0; i < totalDias; i++) {
+      fechasOrdenadas.push(sumarDiasISO(inicioStr, i))
+    }
+    const idxUltima = fechasOrdenadas.indexOf(ultimaFecha)
+    const ordenBusqueda = idxUltima >= 0
+      ? [...fechasOrdenadas.slice(idxUltima), ...fechasOrdenadas.slice(0, idxUltima)]
+      : fechasOrdenadas
+
+    for (const fIso of ordenBusqueda) {
+      const opciones = tipo === 'nocturno'
+        ? [{ hora_inicio: '21:30', hora_fin: '09:30', cupos: 6 }]
+        : FRANJAS_DIURNO
+
+      for (const op of opciones) {
+        const candidato = { fecha: fIso, ...op }
+        const choca = bloques.some((b) => bloquesSeSuperponen(b, candidato))
+        if (!choca) return candidato
+      }
+    }
+    return null
   }
 
-  const quitarBloque = (i) =>
+  const agregarBloque = () => {
+    const libre = buscarSiguienteBloqueLibre()
+    if (libre) {
+      setBloques((prev) => [...prev, libre])
+      setError('')
+      return
+    }
+    const baseFecha = fechaFin || fechaInicio || hoyISO()
+    setBloques((prev) => [...prev, crearBloqueVacio(baseFecha, tipo)])
+    setError('No quedan horarios sugeridos libres en el rango. Ajusta la fecha o el horario del bloque.')
+  }
+
+  const quitarBloque = (i) => {
     setBloques((prev) => prev.filter((_, idx) => idx !== i))
+    setError('')
+  }
+
+  const { solapados, horasIguales } = encontrarIndicesSuperpuestos(bloques)
 
   // --- Tareas ---
   const alternarTarea = (i) =>
@@ -190,6 +218,18 @@ export default function FormCrearGuardia({ rutActual, encargados = [], onCrear, 
     }
     if (bloques.some((b) => !b.fecha || !b.hora_inicio || !b.hora_fin || Number(b.cupos) < 1)) {
       setError('Cada bloque necesita fecha, hora de inicio, hora de término y al menos 1 cupo.')
+      return
+    }
+    if (bloques.some((b) => b.fecha < fechaInicio || b.fecha > fechaFin)) {
+      setError('Todos los bloques deben estar dentro del rango de fechas de la guardia.')
+      return
+    }
+    if (horasIguales.size > 0) {
+      setError('La hora de inicio y término de un bloque no pueden ser iguales.')
+      return
+    }
+    if (solapados.size > 0) {
+      setError('Los bloques no pueden superponerse en fecha y horario. Ajusta los bloques marcados.')
       return
     }
 
@@ -321,53 +361,64 @@ export default function FormCrearGuardia({ rutActual, encargados = [], onCrear, 
               <span />
             </div>
 
-            {bloques.map((b, i) => (
-              <div className="guardia-bloque" key={i}>
-                <input
-                  className="guardia-bloque__fecha"
-                  type="date"
-                  min={fechaInicio || undefined}
-                  max={fechaFin || undefined}
-                  value={b.fecha}
-                  onChange={(e) => cambiarBloque(i, 'fecha', e.target.value)}
-                  aria-label="Fecha del bloque"
-                />
-                <input
-                  className="guardia-bloque__hora"
-                  type="time"
-                  value={b.hora_inicio}
-                  onChange={(e) => cambiarBloque(i, 'hora_inicio', e.target.value)}
-                  aria-label="Hora de inicio"
-                />
-                <input
-                  className="guardia-bloque__hora"
-                  type="time"
-                  value={b.hora_fin}
-                  onChange={(e) => cambiarBloque(i, 'hora_fin', e.target.value)}
-                  aria-label="Hora de término"
-                />
-                <input
-                  className="guardia-bloque__cupos"
-                  type="number"
-                  min={1}
-                  value={b.cupos}
-                  onChange={(e) => cambiarBloque(i, 'cupos', e.target.value)}
-                  aria-label="Cupos"
-                />
-                {bloques.length > 1 ? (
-                  <button
-                    type="button"
-                    className="guardia-bloque__quitar"
-                    onClick={() => quitarBloque(i)}
-                    aria-label="Quitar bloque"
-                  >
-                    <IconoCerrar width={15} />
-                  </button>
-                ) : (
-                  <span />
-                )}
-              </div>
-            ))}
+            {bloques.map((b, i) => {
+              const conError = solapados.has(i) || horasIguales.has(i)
+              return (
+                <div className={`guardia-bloque ${conError ? 'guardia-bloque--solapado' : ''}`} key={i}>
+                  <input
+                    className="guardia-bloque__fecha"
+                    type="date"
+                    min={fechaInicio || undefined}
+                    max={fechaFin || undefined}
+                    value={b.fecha}
+                    onChange={(e) => cambiarBloque(i, 'fecha', e.target.value)}
+                    aria-label="Fecha del bloque"
+                  />
+                  <input
+                    className="guardia-bloque__hora"
+                    type="time"
+                    value={b.hora_inicio}
+                    onChange={(e) => cambiarBloque(i, 'hora_inicio', e.target.value)}
+                    aria-label="Hora de inicio"
+                  />
+                  <input
+                    className="guardia-bloque__hora"
+                    type="time"
+                    value={b.hora_fin}
+                    onChange={(e) => cambiarBloque(i, 'hora_fin', e.target.value)}
+                    aria-label="Hora de término"
+                  />
+                  <input
+                    className="guardia-bloque__cupos"
+                    type="number"
+                    min={1}
+                    value={b.cupos}
+                    onChange={(e) => cambiarBloque(i, 'cupos', e.target.value)}
+                    aria-label="Cupos"
+                  />
+                  {bloques.length > 1 ? (
+                    <button
+                      type="button"
+                      className="guardia-bloque__quitar"
+                      onClick={() => quitarBloque(i)}
+                      aria-label="Quitar bloque"
+                    >
+                      <IconoCerrar width={15} />
+                    </button>
+                  ) : (
+                    <span />
+                  )}
+                </div>
+              )
+            })}
+
+            {(solapados.size > 0 || horasIguales.size > 0) && (
+              <p className="guardia-bloque__aviso">
+                {horasIguales.size > 0
+                  ? 'Hay bloques con la misma hora de inicio y término.'
+                  : 'Hay bloques que se superponen en fecha y horario. Ajusta los marcados en rojo.'}
+              </p>
+            )}
           </div>
 
           {/* Tareas correspondientes */}

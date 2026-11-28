@@ -71,9 +71,13 @@ export default function Dashboard() {
           setPlanillasGuardia(lista)
 
           const abiertos = lista.reduce((acc, pl) => {
-            if (pl.estado === 'CERRADA') return acc
+            if (pl.estado === 'CERRADA' || pl.bloqueada || pl.vencida) return acc
             const bloquesDisp = (pl.bloques || []).filter(
-              (b) => b.estado !== 'CERRADA' && (b.anotados?.length || 0) < b.cupos
+              (b) =>
+                !b.vencido &&
+                !b.bloqueado &&
+                b.estado !== 'CERRADA' &&
+                (b.anotados?.length || 0) < b.cupos
             ).length
             return acc + bloquesDisp
           }, 0)

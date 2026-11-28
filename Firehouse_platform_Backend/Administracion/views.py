@@ -5,6 +5,9 @@ from rest_framework.response import Response
 from rest_framework import status
 from django.contrib.auth.hashers import make_password, check_password
 from django.db import transaction, connection
+from django.db.models import BooleanField, Case, Q, Value, When
+from django.http import HttpResponse
+from django.views.decorators.clickjacking import xframe_options_exempt
 from django.conf import settings
 from datetime import datetime
 import base64
@@ -582,8 +585,8 @@ def inicio_sesion(request):
                 status=status.HTTP_401_UNAUTHORIZED
             )
 
-        if Bombero.objects.filter(rut=persona).exists():
-            bombero = Bombero.objects.get(rut=persona)
+        bombero = Bombero.objects.filter(rut=persona).first()
+        if bombero:
             tokens = generar_tokens(persona, bombero=bombero)
             return Response(
                 {
@@ -608,8 +611,8 @@ def inicio_sesion(request):
                 status=status.HTTP_200_OK
             )
 
-        elif Aspirante.objects.filter(rut=persona).exists():
-            aspirante = Aspirante.objects.get(rut=persona)
+        aspirante = Aspirante.objects.filter(rut=persona).first()
+        if aspirante:
             tokens = generar_tokens(persona, aspirante=aspirante)
             return Response(
                 {
@@ -1215,7 +1218,40 @@ def editar_noticia(request, id_noticia):
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
 # POSTULACIONES
+POSTULACION_MAX_BYTES = 5 * 1024 * 1024  # 5 MB
+POSTULACION_EXTENSIONES = {".pdf", ".jpg", ".jpeg", ".png"}
+POSTULACION_CAMPOS_ARCHIVO = {
+    "cedula": ("doc_cedula", "doc_cedula_mime", "doc_cedula_contenido"),
+    "antecedentes": ("doc_antecedentes", "doc_antecedentes_mime", "doc_antecedentes_contenido"),
+    "salud": ("doc_salud", "doc_salud_mime", "doc_salud_contenido"),
+}
+
+
+def _procesar_archivo_postulacion(request, clave_file, clave_nombre):
+    archivo_obj = request.FILES.get(clave_file) if hasattr(request, "FILES") else None
+    if archivo_obj:
+        nombre = str(archivo_obj.name or clave_file).strip()[:255]
+        dot_idx = nombre.rfind(".")
+        ext = nombre[dot_idx:].lower() if dot_idx != -1 else ""
+        if ext and ext not in POSTULACION_EXTENSIONES:
+            return None, None, None, "Solo se permiten archivos PDF, JPG o PNG."
+        raw = archivo_obj.read()
+        if len(raw) > POSTULACION_MAX_BYTES:
+            return None, None, None, "Uno de los archivos supera el máximo permitido de 5 MB."
+        mime = (
+            getattr(archivo_obj, "content_type", None)
+            or mimetypes.guess_type(nombre)[0]
+            or "application/octet-stream"
+        )
+        contenido = base64.b64encode(raw).decode("ascii")
+        return nombre, mime[:120], contenido, None
+
+    nombre_fallback = str(request.data.get(clave_nombre) or "").strip()[:255]
+    return nombre_fallback, None, None, None
+
+
 @api_view(['POST'])
+@parser_classes([MultiPartParser, FormParser, JSONParser])
 def postular(request):
     try:
         data = request.data
@@ -1231,6 +1267,18 @@ def postular(request):
         if Postulacion.objects.filter(rut=rut, estado="PENDIENTE").exists():
             return Response({"error": "Ya tienes una postulación en proceso de revisión."}, status=status.HTTP_400_BAD_REQUEST)
 
+        ced_nom, ced_mime, ced_cont, err_ced = _procesar_archivo_postulacion(request, "archivo_cedula", "doc_cedula")
+        if err_ced:
+            return Response({"error": f"Cédula: {err_ced}"}, status=status.HTTP_400_BAD_REQUEST)
+
+        ant_nom, ant_mime, ant_cont, err_ant = _procesar_archivo_postulacion(request, "archivo_antecedentes", "doc_antecedentes")
+        if err_ant:
+            return Response({"error": f"Antecedentes: {err_ant}"}, status=status.HTTP_400_BAD_REQUEST)
+
+        sal_nom, sal_mime, sal_cont, err_sal = _procesar_archivo_postulacion(request, "archivo_salud", "doc_salud")
+        if err_sal:
+            return Response({"error": f"Examen de salud: {err_sal}"}, status=status.HTTP_400_BAD_REQUEST)
+
         codigo = f"POST-{datetime.now().year}-{uuid.uuid4().hex[:6].upper()}"
 
         postulacion = Postulacion.objects.create(
@@ -1242,9 +1290,15 @@ def postular(request):
             numero_documento=data.get('numero_documento'),
             fecha_nacimiento=data.get('fecha_nacimiento'),
             motivacion=data.get('motivacion'),
-            doc_cedula=data.get('doc_cedula', ''),
-            doc_antecedentes=data.get('doc_antecedentes', ''),
-            doc_salud=data.get('doc_salud', '')
+            doc_cedula=ced_nom,
+            doc_cedula_mime=ced_mime,
+            doc_cedula_contenido=ced_cont,
+            doc_antecedentes=ant_nom,
+            doc_antecedentes_mime=ant_mime,
+            doc_antecedentes_contenido=ant_cont,
+            doc_salud=sal_nom,
+            doc_salud_mime=sal_mime,
+            doc_salud_contenido=sal_cont,
         )
 
         return Response({
@@ -1262,7 +1316,31 @@ def listar_postulaciones(request):
         if not tiene_permiso_administrativo(rut_solicitante):
             return Response({"error": "No tienes privilegios para ver postulaciones."}, status=status.HTTP_403_FORBIDDEN)
 
-        postulaciones = Postulacion.objects.all().order_by('-fecha_postulacion')
+        postulaciones = (
+            Postulacion.objects.defer(
+                'doc_cedula_contenido',
+                'doc_antecedentes_contenido',
+                'doc_salud_contenido',
+            )
+            .annotate(
+                tiene_cedula=Case(
+                    When(Q(doc_cedula_contenido__isnull=False) & ~Q(doc_cedula_contenido=''), then=Value(True)),
+                    default=Value(False),
+                    output_field=BooleanField(),
+                ),
+                tiene_antecedentes=Case(
+                    When(Q(doc_antecedentes_contenido__isnull=False) & ~Q(doc_antecedentes_contenido=''), then=Value(True)),
+                    default=Value(False),
+                    output_field=BooleanField(),
+                ),
+                tiene_salud=Case(
+                    When(Q(doc_salud_contenido__isnull=False) & ~Q(doc_salud_contenido=''), then=Value(True)),
+                    default=Value(False),
+                    output_field=BooleanField(),
+                ),
+            )
+            .order_by('-fecha_postulacion', '-id_postulacion')
+        )
         resultado = []
         for p in postulaciones:
             docs_count = sum(1 for d in [p.doc_cedula, p.doc_antecedentes, p.doc_salud] if d)
@@ -1280,15 +1358,68 @@ def listar_postulaciones(request):
                 "estado": p.estado.lower(),
                 "docs": docs_count,
                 "archivos": {
-                    "cedula": p.doc_cedula,
-                    "antecedentes": p.doc_antecedentes,
-                    "salud": p.doc_salud
+                    "cedula": {
+                        "nombre": p.doc_cedula or "",
+                        "mime": p.doc_cedula_mime or "",
+                        "disponible": bool(p.tiene_cedula),
+                    },
+                    "antecedentes": {
+                        "nombre": p.doc_antecedentes or "",
+                        "mime": p.doc_antecedentes_mime or "",
+                        "disponible": bool(p.tiene_antecedentes),
+                    },
+                    "salud": {
+                        "nombre": p.doc_salud or "",
+                        "mime": p.doc_salud_mime or "",
+                        "disponible": bool(p.tiene_salud),
+                    },
                 }
             })
 
         return Response(resultado, status=status.HTTP_200_OK)
     except Exception as e:
         return Response({"error": str(e)}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+
+@xframe_options_exempt
+@api_view(['GET'])
+def ver_archivo_postulacion(request, id_postulacion, tipo_doc):
+    rut_solicitante = request.query_params.get('rut')
+    if not rut_solicitante and getattr(request, "user", None) is not None:
+        rut_solicitante = getattr(request.user, "rut", None)
+    if not tiene_permiso_administrativo(rut_solicitante):
+        return Response({"error": "No tienes privilegios para ver estos archivos."}, status=status.HTTP_403_FORBIDDEN)
+
+    campos = POSTULACION_CAMPOS_ARCHIVO.get(tipo_doc)
+    if not campos:
+        return Response({"error": "Tipo de documento no válido."}, status=status.HTTP_400_BAD_REQUEST)
+
+    campo_nombre, campo_mime, campo_contenido = campos
+    post = (
+        Postulacion.objects.only("id_postulacion", campo_nombre, campo_mime, campo_contenido)
+        .filter(id_postulacion=id_postulacion)
+        .first()
+    )
+    if not post:
+        return Response({"error": "Postulación no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+
+    contenido_b64 = getattr(post, campo_contenido, None)
+    if not contenido_b64:
+        return Response({"error": "El archivo adjunto no está disponible."}, status=status.HTTP_404_NOT_FOUND)
+
+    try:
+        raw = base64.b64decode(contenido_b64)
+    except Exception:
+        return Response({"error": "No se pudo decodificar el archivo."}, status=status.HTTP_500_INTERNAL_SERVER_ERROR)
+
+    descargar = request.query_params.get("download") in ("1", "true", "si")
+    disposicion = "attachment" if descargar else "inline"
+    nombre = (getattr(post, campo_nombre, None) or f"{tipo_doc}_{id_postulacion}").replace('"', "")
+    content_type = getattr(post, campo_mime, None) or mimetypes.guess_type(nombre)[0] or "application/octet-stream"
+
+    resp = HttpResponse(raw, content_type=content_type)
+    resp["Content-Disposition"] = f'{disposicion}; filename="{nombre}"'
+    return resp
 
 @api_view(['PUT'])
 def resolver_postulacion(request, id_postulacion):

@@ -331,8 +331,14 @@ class Postulacion(models.Model):
     estado = models.CharField(max_length=20, choices=ESTADOS, default="PENDIENTE")
 
     doc_cedula = models.CharField(max_length=255, null=True, blank=True)
+    doc_cedula_mime = models.CharField(max_length=120, null=True, blank=True)
+    doc_cedula_contenido = models.TextField(null=True, blank=True)
     doc_antecedentes = models.CharField(max_length=255, null=True, blank=True)
+    doc_antecedentes_mime = models.CharField(max_length=120, null=True, blank=True)
+    doc_antecedentes_contenido = models.TextField(null=True, blank=True)
     doc_salud = models.CharField(max_length=255, null=True, blank=True)
+    doc_salud_mime = models.CharField(max_length=120, null=True, blank=True)
+    doc_salud_contenido = models.TextField(null=True, blank=True)
 
     def __str__(self):
         return f"{self.codigo} - {self.nombre_completo} ({self.estado})"

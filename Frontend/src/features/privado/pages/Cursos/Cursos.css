@@ -204,6 +204,15 @@
   padding-top: 4px;
 }
 
+.btn-mini--inscrito,
+.btn-mini--inscrito:disabled {
+  background: color-mix(in srgb, var(--verde) 18%, transparent);
+  border-color: color-mix(in srgb, var(--verde-claro) 45%, transparent);
+  color: var(--verde-claro);
+  opacity: 1;
+  cursor: default;
+}
+
 /* --- Formulario de curso --- */
 .form-curso {
   background: var(--superficie);
@@ -295,4 +304,190 @@
   .form-curso__acciones .btn {
     width: 100%;
   }
+}
+
+/* --- Modal confirmación y toast in-app --- */
+.curso-modal-fondo {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  background: rgba(0, 0, 0, 0.72);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: cursoFadeIn 0.18s ease-out;
+}
+
+@keyframes cursoFadeIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes cursoPopIn {
+  from {
+    opacity: 0;
+    transform: scale(0.93) translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.curso-modal {
+  position: relative;
+  width: 100%;
+  max-width: 430px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-top: 4px solid var(--verde-claro);
+  border-radius: var(--radio);
+  padding: 28px 24px 24px;
+  box-shadow: var(--sombra);
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  animation: cursoPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.curso-modal--peligro {
+  border-top-color: var(--rojo);
+}
+
+.curso-modal__cerrar {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radio-sm);
+  display: grid;
+  place-items: center;
+  color: var(--gris-tenue);
+  transition: var(--transicion);
+}
+
+.curso-modal__cerrar:hover {
+  background: var(--carbon-2);
+  color: var(--humo);
+}
+
+.curso-modal__icono {
+  width: 56px;
+  height: 56px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  margin-bottom: 14px;
+  background: color-mix(in srgb, var(--verde) 16%, transparent);
+  color: var(--verde-claro);
+  border: 1px solid color-mix(in srgb, var(--verde-claro) 35%, transparent);
+}
+
+.curso-modal__icono--peligro {
+  background: color-mix(in srgb, var(--rojo) 15%, transparent);
+  color: var(--rojo-claro);
+  border-color: color-mix(in srgb, var(--rojo) 35%, transparent);
+}
+
+.curso-modal__titulo {
+  font-size: 1.22rem;
+  color: var(--humo);
+  margin-bottom: 10px;
+}
+
+.curso-modal__chip {
+  width: 100%;
+  background: var(--carbon-2);
+  border: 1px solid var(--borde);
+  border-radius: var(--radio-sm);
+  padding: 9px 14px;
+  font-size: 0.9rem;
+  color: var(--humo);
+  margin-bottom: 12px;
+}
+
+.curso-modal__detalle {
+  font-size: 0.88rem;
+  color: var(--gris-tenue);
+  line-height: 1.48;
+  margin-bottom: 22px;
+}
+
+.curso-modal__acciones {
+  display: flex;
+  gap: 12px;
+  width: 100%;
+}
+
+.curso-modal__btn {
+  flex: 1;
+  justify-content: center;
+}
+
+.curso-modal__btn--peligro {
+  background: var(--rojo);
+  border: 1px solid var(--rojo-claro);
+  color: #fff;
+}
+
+.curso-modal__btn--peligro:hover {
+  background: var(--rojo-osc);
+}
+
+.curso-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 9998;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  min-width: 280px;
+  padding: 14px 16px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-left: 4px solid var(--disponible);
+  border-radius: var(--radio-sm);
+  box-shadow: var(--sombra);
+  color: var(--humo);
+  font-size: 0.9rem;
+  animation: cursoPopIn 0.22s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.curso-toast--error {
+  border-left-color: var(--rojo-claro);
+}
+
+.curso-toast__icono {
+  display: grid;
+  place-items: center;
+  color: var(--disponible);
+  flex-shrink: 0;
+}
+
+.curso-toast--error .curso-toast__icono {
+  color: var(--rojo-claro);
+}
+
+.curso-toast__texto {
+  flex: 1;
+  line-height: 1.35;
+}
+
+.curso-toast__cerrar {
+  color: var(--gris-tenue);
+  display: grid;
+  place-items: center;
+  padding: 4px;
+  border-radius: 4px;
+}
+
+.curso-toast__cerrar:hover {
+  color: var(--humo);
 }

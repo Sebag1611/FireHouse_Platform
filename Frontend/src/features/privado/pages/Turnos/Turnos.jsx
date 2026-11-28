@@ -8,6 +8,14 @@ import {
 import FormCrearGuardia from './FormCrearGuardia'
 import ModalConfirmacionTurno from './ModalConfirmacionTurno'
 import { descargarTurnoPDF } from './descargarTurnoPDF'
+import {
+  bloquesSeSuperponen,
+  bloqueSeSuperponeConMisTurnos,
+  esBloqueVencido,
+  esPlanillaBloqueada,
+  esPlanillaVencida,
+  obtenerRangoBloque,
+} from './horariosGuardia'
 import '../../estilos-panel.css'
 import './Turnos.css'
 
@@ -58,6 +66,7 @@ export default function Turnos() {
   const [confirmacion, setConfirmacion] = useState(null)
   const [procesandoModal, setProcesandoModal] = useState(false)
   const [toast, setToast] = useState(null)
+  const [ahora, setAhora] = useState(() => new Date())
   const timerToastRef = useRef(null)
 
   const mostrarToast = useCallback((mensaje, tipoToast = 'exito') => {
@@ -69,7 +78,11 @@ export default function Turnos() {
   }, [])
 
   useEffect(() => {
+    const intervalo = setInterval(() => {
+      setAhora(new Date())
+    }, 30000)
     return () => {
+      clearInterval(intervalo)
       if (timerToastRef.current) clearTimeout(timerToastRef.current)
     }
   }, [])
@@ -187,6 +200,16 @@ export default function Turnos() {
   const alternarBloque = async (idPlanilla, bloque) => {
     if (!puedeMarcar || procesandoBloque === bloque.id) return
 
+    const planilla = planillas.find((pl) => pl.id === idPlanilla)
+    if (esPlanillaBloqueada(planilla, ahora)) {
+      mostrarToast('Esta planilla superó su fecha límite y se encuentra bloqueada.', 'error')
+      return
+    }
+    if (esBloqueVencido(bloque, planilla, ahora)) {
+      mostrarToast('Este bloque ya finalizó y se encuentra bloqueado.', 'error')
+      return
+    }
+
     const anotados = bloque.anotados || []
     const inscritoYo = anotados.some((a) => a.rut === rut)
     const cerrado = bloque.estado === 'CERRADA' || anotados.length >= bloque.cupos
@@ -205,6 +228,11 @@ export default function Turnos() {
     }
 
     if (cerrado) return
+
+    if (bloqueSeSuperponeConMisTurnos(bloque, planillas, rut)) {
+      mostrarToast('Ya estás inscrito en otro bloque que se superpone con este horario.', 'error')
+      return
+    }
 
     try {
       setProcesandoBloque(bloque.id)
@@ -290,8 +318,9 @@ export default function Turnos() {
       })
       const data = await respuesta.json().catch(() => ({}))
       if (!respuesta.ok) {
-        mostrarToast(data.error || 'No se pudo actualizar el bloque.', 'error')
-        return
+        const msg = data.error || 'No se pudo actualizar el bloque.'
+        mostrarToast(msg, 'error')
+        return { ok: false, error: msg }
       }
 
       setPlanillas((prev) =>
@@ -317,9 +346,12 @@ export default function Turnos() {
       )
       setEditando(null)
       mostrarToast('Bloque actualizado correctamente.')
+      return { ok: true }
     } catch (error) {
       console.error('Error al editar bloque:', error)
-      mostrarToast('Error de conexión al guardar cambios del bloque.', 'error')
+      const msg = 'Error de conexión al guardar cambios del bloque.'
+      mostrarToast(msg, 'error')
+      return { ok: false, error: msg }
     }
   }
 
@@ -475,17 +507,26 @@ export default function Turnos() {
           const encargadoTexto = pl.encargado
             ? `${pl.encargado.rango ? `${pl.encargado.rango} · ` : ''}${pl.encargado.nombre}`
             : 'Sin asignar'
+          const planillaVencida = esPlanillaVencida(pl, ahora)
+          const planillaBloqueada = esPlanillaBloqueada(pl, ahora)
 
           return (
-            <section className="planilla" key={pl.id}>
+            <section className={`planilla ${planillaBloqueada ? 'planilla--bloqueada' : ''}`} key={pl.id}>
               <header className="planilla__head">
                 <div>
                   <h2>{pl.titulo}</h2>
                   <span className="planilla__sub"><IconoCalendario width={14} /> {subtitulo}</span>
                 </div>
-                <span className={`planilla__tag planilla__tag--${pl.tipo}`}>
-                  {pl.tipo === 'nocturno' ? 'Nocturno' : 'Diurno'}
-                </span>
+                <div className="planilla__tags">
+                  {planillaBloqueada && (
+                    <span className="planilla__tag planilla__tag--bloqueada">
+                      <IconoCandado width={12} /> {planillaVencida ? 'Plazo finalizado' : 'Cerrada'}
+                    </span>
+                  )}
+                  <span className={`planilla__tag planilla__tag--${pl.tipo}`}>
+                    {pl.tipo === 'nocturno' ? 'Nocturno' : 'Diurno'}
+                  </span>
+                </div>
               </header>
 
               {puedeConfigurar && (
@@ -499,11 +540,22 @@ export default function Turnos() {
                 </div>
               )}
 
+              {planillaBloqueada && (
+                <div className="planilla__bloqueada-aviso">
+                  <IconoCandado width={15} />
+                  <span>
+                    {planillaVencida
+                      ? 'Esta planilla superó su fecha límite y se encuentra bloqueada para nuevas inscripciones o cambios.'
+                      : 'Esta planilla se encuentra cerrada.'}
+                  </span>
+                </div>
+              )}
+
               {pl.descripcion && <p className="planilla__plazo">{pl.descripcion}</p>}
 
               <div className="planilla__encargado">
                 <span className="planilla__encargado-rotulo"><IconoPersona width={15} /> Encargado de turno</span>
-                {puedeConfigurar && encargados.length > 0 ? (
+                {puedeConfigurar && !planillaBloqueada && encargados.length > 0 ? (
                   <select
                     value={encargados.some((enc) => enc.rut === encargadoRutActual) ? encargadoRutActual : ''}
                     onChange={(e) => e.target.value && cambiarEncargado(pl.id, e.target.value)}
@@ -528,7 +580,7 @@ export default function Turnos() {
                     {pl.tareas.map((t) => (
                       <li key={t.id}>
                         <span>{t.texto}</span>
-                        {puedeConfigurar && (
+                        {puedeConfigurar && !planillaBloqueada && (
                           <button
                             className="planilla__tarea-quitar"
                             onClick={() => eliminarTarea(pl.id, t)}
@@ -548,16 +600,29 @@ export default function Turnos() {
                   const listaAnotados = b.anotados || []
                   const anotados = listaAnotados.length
                   const inscritoYo = listaAnotados.some((a) => a.rut === rut)
-                  const cerrado = b.estado === 'CERRADA' || anotados >= b.cupos
+                  const cerradoPorCupo = b.estado === 'CERRADA' || anotados >= b.cupos
+                  const vencido = esBloqueVencido(b, pl, ahora)
+                  const seSuperponeConMio =
+                    !inscritoYo &&
+                    !cerradoPorCupo &&
+                    !vencido &&
+                    bloqueSeSuperponeConMisTurnos(b, planillas, rut)
+                  const cerrado = cerradoPorCupo || vencido
                   const porcentaje = b.cupos > 0 ? Math.min(Math.round((anotados / b.cupos) * 100), 100) : 0
                   const enEdicion = editando && editando.planillaId === pl.id && editando.bloqueId === b.id
-                  const interactivo = puedeMarcar && (!cerrado || inscritoYo)
+                  const interactivo =
+                    puedeMarcar &&
+                    !planillaBloqueada &&
+                    !vencido &&
+                    ((!cerradoPorCupo && !seSuperponeConMio) || inscritoYo)
 
                   if (enEdicion) {
                     return (
                       <li key={b.id} className="bloque bloque--editando">
                         <FormEdicionBloque
                           bloque={b}
+                          planilla={pl}
+                          otrosBloques={(pl.bloques || []).filter((ob) => ob.id !== b.id)}
                           onGuardar={(cambios) => guardarBloque(pl.id, b.id, cambios)}
                           onCancelar={() => setEditando(null)}
                         />
@@ -568,26 +633,33 @@ export default function Turnos() {
                   return (
                     <li
                       key={b.id}
-                      className={`bloque ${inscritoYo ? 'bloque--mio' : ''} ${cerrado ? 'bloque--cerrado' : ''} ${interactivo ? 'bloque--marcable' : ''}`}
+                      className={`bloque ${inscritoYo ? 'bloque--mio' : ''} ${cerrado ? 'bloque--cerrado' : ''} ${vencido ? 'bloque--vencido' : ''} ${seSuperponeConMio ? 'bloque--solapado' : ''} ${interactivo ? 'bloque--marcable' : ''}`}
                       onClick={() => interactivo && alternarBloque(pl.id, b)}
                       role={interactivo ? 'button' : undefined}
                       tabIndex={interactivo ? 0 : undefined}
                       onKeyDown={(e) => interactivo && e.key === 'Enter' && alternarBloque(pl.id, b)}
+                      title={seSuperponeConMio ? 'Ya estás inscrito en un turno que se superpone con este horario' : undefined}
                     >
                       <span className="bloque__check">
-                        {inscritoYo ? <IconoCheck width={15} /> : cerrado ? <IconoCandado width={14} /> : <i />}
+                        {inscritoYo ? <IconoCheck width={15} /> : (cerrado || seSuperponeConMio) ? <IconoCandado width={14} /> : <i />}
                       </span>
                       <div className="bloque__info">
                         <div className="bloque__titulo">
                           <span className="bloque__dia">{formatearFechaBloque(b.fecha)}</span>
                           <span className="bloque__horario">{b.horario}</span>
                           {inscritoYo && <span className="bloque__mio-tag">Tu turno</span>}
-                          {cerrado && <span className="bloque__cerrado-tag">Completo</span>}
+                          {vencido ? (
+                            <span className="bloque__bloqueado-tag"><IconoCandado width={11} /> Bloqueado</span>
+                          ) : cerradoPorCupo ? (
+                            <span className="bloque__cerrado-tag">Completo</span>
+                          ) : seSuperponeConMio ? (
+                            <span className="bloque__solapado-tag">Horario ocupado</span>
+                          ) : null}
                         </div>
                         <div className="bloque__barra">
                           <div className={`bloque__relleno ${cerrado ? 'bloque__relleno--lleno' : ''}`} style={{ width: `${porcentaje}%` }} />
                         </div>
-                        {cerrado && (
+                        {cerrado && listaAnotados.length > 0 && (
                           <ul className="bloque__seleccionados">
                             {listaAnotados.slice(0, b.cupos).map((a) => (
                               <li key={a.rut}><IconoCheck width={12} /> {a.nombre}</li>
@@ -596,7 +668,7 @@ export default function Turnos() {
                         )}
                       </div>
                       <span className="bloque__conteo">{anotados}/{b.cupos}</span>
-                      {puedeConfigurar && (
+                      {puedeConfigurar && !planillaBloqueada && (
                         <span className="bloque__acciones">
                           <button
                             className="bloque__editar"
@@ -667,27 +739,72 @@ export default function Turnos() {
   )
 }
 
-function FormEdicionBloque({ bloque, onGuardar, onCancelar }) {
+function FormEdicionBloque({ bloque, planilla, otrosBloques = [], onGuardar, onCancelar }) {
   const [fecha, setFecha] = useState(bloque.fecha || '')
   const [horaInicio, setHoraInicio] = useState(bloque.hora_inicio || '09:30')
   const [horaFin, setHoraFin] = useState(bloque.hora_fin || '13:30')
   const [cupos, setCupos] = useState(bloque.cupos)
+  const [error, setError] = useState('')
+  const [guardando, setGuardando] = useState(false)
   const minCupos = Math.max(1, (bloque.anotados || []).length)
+
+  const intentarGuardar = async () => {
+    if (!fecha || !horaInicio || !horaFin || Number(cupos) < minCupos) {
+      setError(`Completa fecha, horarios y al menos ${minCupos} cupo(s).`)
+      return
+    }
+    if ((planilla?.fecha_inicio && fecha < planilla.fecha_inicio) || (planilla?.fecha_fin && fecha > planilla.fecha_fin)) {
+      setError('La fecha debe estar dentro del rango de la planilla.')
+      return
+    }
+    const candidato = { fecha, hora_inicio: horaInicio, hora_fin: horaFin }
+    const rango = obtenerRangoBloque(candidato)
+    if (rango?.horasIguales) {
+      setError('La hora de inicio y término no pueden ser iguales.')
+      return
+    }
+    if (otrosBloques.some((ob) => bloquesSeSuperponen(ob, candidato))) {
+      setError('Este bloque se superpone en fecha y horario con otro bloque de la planilla.')
+      return
+    }
+
+    setError('')
+    setGuardando(true)
+    const res = await onGuardar({ fecha, hora_inicio: horaInicio, hora_fin: horaFin, cupos: Number(cupos) })
+    setGuardando(false)
+    if (res && !res.ok && res.error) {
+      setError(res.error)
+    }
+  }
 
   return (
     <div className="edicion-bloque">
       <div className="edicion-bloque__campos">
         <label>
           Fecha
-          <input type="date" value={fecha} onChange={(e) => setFecha(e.target.value)} />
+          <input
+            type="date"
+            min={planilla?.fecha_inicio || undefined}
+            max={planilla?.fecha_fin || undefined}
+            value={fecha}
+            onChange={(e) => { setFecha(e.target.value); setError('') }}
+          />
         </label>
         <label>
           Hora inicio
-          <input type="time" value={horaInicio} onChange={(e) => setHoraInicio(e.target.value)} />
+          <input
+            type="time"
+            value={horaInicio}
+            onChange={(e) => { setHoraInicio(e.target.value); setError('') }}
+          />
         </label>
         <label>
           Hora término
-          <input type="time" value={horaFin} onChange={(e) => setHoraFin(e.target.value)} />
+          <input
+            type="time"
+            value={horaFin}
+            onChange={(e) => { setHoraFin(e.target.value); setError('') }}
+          />
         </label>
         <label>
           Cupos
@@ -695,18 +812,20 @@ function FormEdicionBloque({ bloque, onGuardar, onCancelar }) {
             type="number"
             min={minCupos}
             value={cupos}
-            onChange={(e) => setCupos(Number(e.target.value))}
+            onChange={(e) => { setCupos(Number(e.target.value)); setError('') }}
           />
         </label>
       </div>
+      {error && <p className="edicion-bloque__error">{error}</p>}
       <div className="edicion-bloque__acciones">
-        <button type="button" className="btn-mini" onClick={onCancelar}>Cancelar</button>
+        <button type="button" className="btn-mini" onClick={onCancelar} disabled={guardando}>Cancelar</button>
         <button
           type="button"
           className="btn-mini btn-mini--primario"
-          onClick={() => onGuardar({ fecha, hora_inicio: horaInicio, hora_fin: horaFin, cupos })}
+          onClick={intentarGuardar}
+          disabled={guardando}
         >
-          Guardar
+          {guardando ? 'Guardando...' : 'Guardar'}
         </button>
       </div>
     </div>

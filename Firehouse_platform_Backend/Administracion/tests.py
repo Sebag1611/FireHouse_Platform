@@ -295,3 +295,262 @@ class GuardiasTurnosAPITestCase(TestCase):
         )
         self.assertEqual(res_editar.status_code, 200)
         self.assertIsNone(Noticias.objects.get(id_noticias=noticia_id).foto)
+
+    def test_health_check_responde_ok(self):
+        res = self.client.get("/api/health/")
+        self.assertEqual(res.status_code, 200)
+        self.assertEqual(res.json(), {"status": "ok"})
+
+    def test_postulacion_subida_y_lectura_archivos(self):
+        p_capitan = Persona.objects.create(
+            rut="33333333-3",
+            nombres="Ivan",
+            apellidos="Villagra",
+            telefono="+56933333333",
+            correo="cap@terceracalama.cl",
+            contraseña="hash",
+            direccion="Calama",
+        )
+        Bombero.objects.create(rut=p_capitan, rango="Capitán", nivel="Nivel 5", estado=True)
+
+        pdf_bytes = b"%PDF-1.4\n1 0 obj\n<<>>\nendobj\n%%EOF"
+        img_bytes = b"\x89PNG\r\n\x1a\n" + b"\x00" * 16
+
+        res_crear = self.client.post(
+            "/api/Administracion/Postulaciones/crear/",
+            {
+                "rut": "12345678-5",
+                "nombre_completo": "Postulante Prueba",
+                "correo": "post@calama.cl",
+                "telefono": "+56944444444",
+                "numero_documento": "A12345678",
+                "fecha_nacimiento": "2000-05-10",
+                "motivacion": "Servir a la comunidad",
+                "doc_cedula": "cedula.pdf",
+                "doc_antecedentes": "antecedentes.pdf",
+                "doc_salud": "salud.png",
+                "archivo_cedula": SimpleUploadedFile("cedula.pdf", pdf_bytes, content_type="application/pdf"),
+                "archivo_antecedentes": SimpleUploadedFile("antecedentes.pdf", pdf_bytes, content_type="application/pdf"),
+                "archivo_salud": SimpleUploadedFile("salud.png", img_bytes, content_type="image/png"),
+            },
+            format="multipart",
+        )
+        self.assertEqual(res_crear.status_code, 201)
+
+        # Bombero normal no puede listar ni ver archivos (403)
+        res_prohibido = self.client.get(
+            f"/api/Administracion/Postulaciones/listar/?rut={self.p_bombero.rut}"
+        )
+        self.assertEqual(res_prohibido.status_code, 403)
+
+        # Capitán lista y ve los 3 archivos disponibles
+        res_listar = self.client.get(
+            f"/api/Administracion/Postulaciones/listar/?rut={p_capitan.rut}"
+        )
+        self.assertEqual(res_listar.status_code, 200)
+        item = res_listar.json()[0]
+        db_id = item["db_id"]
+        self.assertEqual(item["docs"], 3)
+        self.assertTrue(item["archivos"]["cedula"]["disponible"])
+        self.assertTrue(item["archivos"]["antecedentes"]["disponible"])
+        self.assertTrue(item["archivos"]["salud"]["disponible"])
+
+        # Bombero no puede ver archivo (403)
+        res_archivo_prohibido = self.client.get(
+            f"/api/Administracion/Postulaciones/{db_id}/archivo/cedula/?rut={self.p_bombero.rut}"
+        )
+        self.assertEqual(res_archivo_prohibido.status_code, 403)
+
+        # Capitán puede ver archivo inline y descargar archivo
+        res_ced = self.client.get(
+            f"/api/Administracion/Postulaciones/{db_id}/archivo/cedula/?rut={p_capitan.rut}"
+        )
+        self.assertEqual(res_ced.status_code, 200)
+        self.assertEqual(res_ced["Content-Type"], "application/pdf")
+        self.assertIn("inline", res_ced["Content-Disposition"])
+        self.assertEqual(res_ced.content, pdf_bytes)
+
+        res_sal = self.client.get(
+            f"/api/Administracion/Postulaciones/{db_id}/archivo/salud/?rut={p_capitan.rut}&download=1"
+        )
+        self.assertEqual(res_sal.status_code, 200)
+        self.assertEqual(res_sal["Content-Type"], "image/png")
+        self.assertIn("attachment", res_sal["Content-Disposition"])
+        self.assertEqual(res_sal.content, img_bytes)
+
+    def test_bloques_no_se_superponen_al_crear_editar_e_inscribir(self):
+        # 1. Crear planilla con bloques superpuestos falla con 400
+        res_dup = self.client.post(
+            "/api/Administracion/guardias/crear/",
+            {
+                "titulo": "Planilla Superpuesta",
+                "fecha_inicio": self.hoy.isoformat(),
+                "fecha_fin": self.manana.isoformat(),
+                "tipo": "diurno",
+                "rut_creador": self.p_teniente.rut,
+                "bloques": [
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "09:30", "hora_fin": "13:30", "cupos": 4},
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "12:00", "hora_fin": "16:00", "cupos": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_dup.status_code, 400)
+
+        # 2. Crear planilla con bloques consecutivos (13:30 == 13:30) funciona
+        res_ok = self.client.post(
+            "/api/Administracion/guardias/crear/",
+            {
+                "titulo": "Planilla Consecutiva",
+                "fecha_inicio": self.hoy.isoformat(),
+                "fecha_fin": self.manana.isoformat(),
+                "tipo": "diurno",
+                "rut_creador": self.p_teniente.rut,
+                "bloques": [
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "09:30", "hora_fin": "13:30", "cupos": 4},
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "13:30", "hora_fin": "17:30", "cupos": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_ok.status_code, 201)
+        b1_id = res_ok.json()["data"]["bloques"][0]["id"]
+        b2_id = res_ok.json()["data"]["bloques"][1]["id"]
+
+        # 3. Editar bloque 2 para que se superponga con bloque 1 falla con 400
+        res_edit_overlap = self.client.put(
+            f"/api/Administracion/guardias/bloque/{b2_id}/editar/",
+            {
+                "rut_solicitante": self.p_teniente.rut,
+                "fecha": self.manana.isoformat(),
+                "hora_inicio": "11:00",
+                "hora_fin": "15:00",
+                "cupos": 4,
+            },
+            format="json",
+        )
+        self.assertEqual(res_edit_overlap.status_code, 400)
+
+        # 4. Inscribir bombero en un bloque superpuesto de otra planilla falla con 400
+        res_otra = self.client.post(
+            "/api/Administracion/guardias/crear/",
+            {
+                "titulo": "Planilla Paralela",
+                "fecha_inicio": self.hoy.isoformat(),
+                "fecha_fin": self.manana.isoformat(),
+                "tipo": "diurno",
+                "rut_creador": self.p_teniente.rut,
+                "bloques": [
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "10:00", "hora_fin": "14:00", "cupos": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_otra.status_code, 201)
+        b_otra_id = res_otra.json()["data"]["bloques"][0]["id"]
+
+        res_ins_1 = self.client.post(
+            "/api/Administracion/guardias/inscribir/",
+            {"id_guardia": b1_id, "rut_bombero": self.p_bombero.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins_1.status_code, 201)
+
+        res_ins_overlap = self.client.post(
+            "/api/Administracion/guardias/inscribir/",
+            {"id_guardia": b_otra_id, "rut_bombero": self.p_bombero.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins_overlap.status_code, 400)
+
+    def test_planilla_y_bloques_vencidos_se_bloquean(self):
+        hace_3_dias = self.hoy - timedelta(days=3)
+        ayer = self.hoy - timedelta(days=1)
+
+        # Planilla vencida (fecha_fin = ayer)
+        res_vencida = self.client.post(
+            "/api/Administracion/guardias/crear/",
+            {
+                "titulo": "Planilla Vencida",
+                "fecha_inicio": hace_3_dias.isoformat(),
+                "fecha_fin": ayer.isoformat(),
+                "tipo": "diurno",
+                "rut_creador": self.p_teniente.rut,
+                "tareas": ["Tarea vencida"],
+                "bloques": [
+                    {"fecha": ayer.isoformat(), "hora_inicio": "09:30", "hora_fin": "13:30", "cupos": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_vencida.status_code, 201)
+        data_vencida = res_vencida.json()["data"]
+        self.assertTrue(data_vencida["vencida"])
+        self.assertTrue(data_vencida["bloqueada"])
+        self.assertTrue(data_vencida["bloques"][0]["vencido"])
+        self.assertTrue(data_vencida["bloques"][0]["bloqueado"])
+
+        id_planilla_vencida = data_vencida["id"]
+        id_bloque_vencido = data_vencida["bloques"][0]["id"]
+        id_tarea_vencida = data_vencida["tareas"][0]["id"]
+
+        # Inscribir y editar sobre planilla vencida fallan con 400
+        res_ins = self.client.post(
+            "/api/Administracion/guardias/inscribir/",
+            {"id_guardia": id_bloque_vencido, "rut_bombero": self.p_bombero.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins.status_code, 400)
+
+        res_edit = self.client.put(
+            f"/api/Administracion/guardias/bloque/{id_bloque_vencido}/editar/",
+            {"rut_solicitante": self.p_teniente.rut, "cupos": 6},
+            format="json",
+        )
+        self.assertEqual(res_edit.status_code, 400)
+
+        res_del_tarea = self.client.delete(
+            f"/api/Administracion/guardias/tarea/{id_tarea_vencida}/eliminar/?rut={self.p_teniente.rut}"
+        )
+        self.assertEqual(res_del_tarea.status_code, 400)
+
+        # Eliminar planilla vencida sigue permitido
+        res_del = self.client.delete(
+            f"/api/Administracion/guardias/{id_planilla_vencida}/eliminar/?rut={self.p_teniente.rut}"
+        )
+        self.assertEqual(res_del.status_code, 200)
+
+        # Planilla vigente con un bloque pasado y un bloque futuro
+        res_mixta = self.client.post(
+            "/api/Administracion/guardias/crear/",
+            {
+                "titulo": "Planilla Mixta",
+                "fecha_inicio": ayer.isoformat(),
+                "fecha_fin": self.manana.isoformat(),
+                "tipo": "diurno",
+                "rut_creador": self.p_teniente.rut,
+                "bloques": [
+                    {"fecha": ayer.isoformat(), "hora_inicio": "09:30", "hora_fin": "13:30", "cupos": 4},
+                    {"fecha": self.manana.isoformat(), "hora_inicio": "09:30", "hora_fin": "13:30", "cupos": 4},
+                ],
+            },
+            format="json",
+        )
+        self.assertEqual(res_mixta.status_code, 201)
+        bloques_mixtos = res_mixta.json()["data"]["bloques"]
+        self.assertTrue(bloques_mixtos[0]["vencido"])
+        self.assertFalse(bloques_mixtos[1]["vencido"])
+
+        res_ins_pasado = self.client.post(
+            "/api/Administracion/guardias/inscribir/",
+            {"id_guardia": bloques_mixtos[0]["id"], "rut_bombero": self.p_bombero.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins_pasado.status_code, 400)
+
+        res_ins_futuro = self.client.post(
+            "/api/Administracion/guardias/inscribir/",
+            {"id_guardia": bloques_mixtos[1]["id"], "rut_bombero": self.p_bombero.rut},
+            format="json",
+        )
+        self.assertEqual(res_ins_futuro.status_code, 201)

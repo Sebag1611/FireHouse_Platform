@@ -33,6 +33,7 @@ urlpatterns = [
     path('Postulaciones/crear/', views.postular, name='crear_postulacion'),
     path('Postulaciones/listar/', views.listar_postulaciones, name='listar_postulaciones'),
     path('Postulaciones/<int:id_postulacion>/resolver/', views.resolver_postulacion, name='resolver_postulacion'),
+    path('Postulaciones/<int:id_postulacion>/archivo/<str:tipo_doc>/', views.ver_archivo_postulacion, name='ver_archivo_postulacion'),
 
     # Guardias y Turnos
     path('guardias/listar/', views_guardias.listar_guardias, name='listar_guardias'),

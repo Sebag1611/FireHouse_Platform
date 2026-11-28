@@ -109,6 +109,39 @@ def _parsear_hora(valor):
     return None
 
 
+def _ahora_local_naive():
+    return _ahora_chile().replace(tzinfo=None)
+
+
+def _rango_bloque_dt(fecha, hora_inicio, hora_fin):
+    inicio = datetime.combine(fecha, hora_inicio)
+    if hora_fin > hora_inicio:
+        fin = datetime.combine(fecha, hora_fin)
+    else:
+        fin = datetime.combine(fecha + timedelta(days=1), hora_fin)
+    return inicio, fin
+
+
+def _bloques_se_superponen(b1_fecha, b1_inicio, b1_fin, b2_fecha, b2_inicio, b2_fin):
+    i1, f1 = _rango_bloque_dt(b1_fecha, b1_inicio, b1_fin)
+    i2, f2 = _rango_bloque_dt(b2_fecha, b2_inicio, b2_fin)
+    return i1 < f2 and i2 < f1
+
+
+def _planilla_vencida(encuesta, ahora=None):
+    ahora_ref = ahora or _ahora_chile()
+    hoy = ahora_ref.date() if isinstance(ahora_ref, datetime) else ahora_ref
+    return hoy > encuesta.fecha_fin
+
+
+def _bloque_vencido(guardia, ahora=None):
+    ahora_dt = (ahora or _ahora_chile()).replace(tzinfo=None)
+    if _planilla_vencida(guardia.encuesta, ahora_dt):
+        return True
+    _, fin_dt = _rango_bloque_dt(guardia.fecha, guardia.hora_inicio, guardia.hora_fin)
+    return ahora_dt >= fin_dt
+
+
 def _serializar_anotado(bombero):
     persona = bombero.rut
     return {
@@ -155,10 +188,13 @@ def _serializar_planillas(encuestas):
     for inst in instrucciones:
         instrucciones_por_encuesta.setdefault(inst.encuesta_id, []).append(inst)
 
+    ahora_dt = _ahora_local_naive()
     resultado = []
     for enc in encuestas:
         g_list = guardias_por_encuesta.get(enc.id_encuesta, [])
         inst_list = instrucciones_por_encuesta.get(enc.id_encuesta, [])
+        planilla_vencida = _planilla_vencida(enc, ahora_dt)
+        planilla_bloqueada = enc.estado == "CERRADA" or planilla_vencida
 
         es_nocturno = any(g.tipo == "NOCHE" for g in g_list) or (
             not g_list and "nocturn" in (enc.titulo or "").lower()
@@ -178,6 +214,9 @@ def _serializar_planillas(encuestas):
                 _serializar_anotado(ins.bombero)
                 for ins in inscripciones_por_guardia.get(g.id_guardia, [])
             ]
+            _, fin_dt = _rango_bloque_dt(g.fecha, g.hora_inicio, g.hora_fin)
+            bloque_vencido = planilla_vencida or (ahora_dt >= fin_dt)
+            bloque_bloqueado = planilla_bloqueada or g.estado == "CERRADA" or bloque_vencido
             bloques_data.append({
                 "id": g.id_guardia,
                 "fecha": g.fecha.isoformat(),
@@ -188,6 +227,8 @@ def _serializar_planillas(encuestas):
                 "horario": f"{g.hora_inicio.strftime('%H:%M')} a {g.hora_fin.strftime('%H:%M')}",
                 "cupos": g.cupos,
                 "estado": g.estado,
+                "vencido": bloque_vencido,
+                "bloqueado": bloque_bloqueado,
                 "oficial_a_cargo_rut": g.oficial_a_cargo.rut.rut if g.oficial_a_cargo else None,
                 "anotados": anotados_list,
             })
@@ -199,6 +240,8 @@ def _serializar_planillas(encuestas):
             "fecha_inicio": enc.fecha_inicio.isoformat(),
             "fecha_fin": enc.fecha_fin.isoformat(),
             "estado": enc.estado,
+            "vencida": planilla_vencida,
+            "bloqueada": planilla_bloqueada,
             "fecha_creacion": enc.fecha_creacion.isoformat() if enc.fecha_creacion else "",
             "tipo": tipo_planilla,
             "creado_por": creador_info,
@@ -252,11 +295,12 @@ def guardia_activa_inicio(request):
                 "oficial_a_cargo__rut",
             )
             .exclude(encuesta__estado="CERRADA")
+            .filter(encuesta__fecha_fin__gte=ayer)
             .order_by("fecha", "hora_inicio", "numero")
         )
         guardias = list(guardias_qs)
 
-        # Fallback si todas las encuestas están cerradas pero existen registros
+        # Fallback si todas las encuestas están cerradas o vencidas pero existen registros
         if not guardias:
             guardias = list(
                 Guardia.objects.select_related(
@@ -276,7 +320,10 @@ def guardia_activa_inicio(request):
                 break
 
         if not seleccionada:
-            proximas = [g for g in guardias if g.fecha >= hoy and g.estado != "CERRADA"]
+            proximas = [
+                g for g in guardias
+                if g.fecha >= hoy and g.estado != "CERRADA" and not _planilla_vencida(g.encuesta, ahora)
+            ]
             if proximas:
                 seleccionada = proximas[0]
 
@@ -297,10 +344,11 @@ def guardia_activa_inicio(request):
                 if _es_teniente(ultima_encuesta.creado_por)
                 else None
             )
+            esta_abierta = ultima_encuesta.estado == "ABIERTA" and not _planilla_vencida(ultima_encuesta, ahora)
             return Response({
                 "activo": True,
                 "en_servicio": False,
-                "etiqueta_estado": "PLANILLA ACTIVA" if ultima_encuesta.estado == "ABIERTA" else "CERRADA",
+                "etiqueta_estado": "PLANILLA ACTIVA" if esta_abierta else "CERRADA",
                 "encuesta_id": ultima_encuesta.id_encuesta,
                 "titulo": ultima_encuesta.titulo,
                 "tipo": "Guardia Nocturna" if "nocturn" in ultima_encuesta.titulo.lower() else "Turno Diurno",
@@ -410,6 +458,28 @@ def crear_guardia(request):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
+        if b_inicio == b_fin:
+            return Response(
+                {"error": f"El bloque #{idx} no puede tener la misma hora de inicio y término."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        if b_fecha < fecha_inicio or b_fecha > fecha_fin:
+            return Response(
+                {"error": f"La fecha del bloque #{idx} debe estar dentro del rango de la guardia."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        for prev in bloques_validados:
+            if _bloques_se_superponen(
+                prev["fecha"], prev["hora_inicio"], prev["hora_fin"],
+                b_fecha, b_inicio, b_fin,
+            ):
+                return Response(
+                    {"error": f"Los bloques #{prev['numero']} y #{idx} se superponen en fecha y horario."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
         bloques_validados.append({
             "fecha": b_fecha,
             "hora_inicio": b_inicio,
@@ -503,11 +573,39 @@ def inscribir_guardia(request):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            if _planilla_vencida(guardia.encuesta):
+                return Response(
+                    {"error": "Esta planilla superó su fecha límite y se encuentra bloqueada."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if _bloque_vencido(guardia):
+                return Response(
+                    {"error": "Este bloque ya finalizó y se encuentra bloqueado."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             if Inscripcion_Guardia.objects.filter(guardia=guardia, bombero=bombero).exists():
                 return Response(
                     {"error": "Ya estás inscrito en este bloque de guardia."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
+
+            inscripciones_existentes = (
+                Inscripcion_Guardia.objects.filter(bombero=bombero)
+                .exclude(guardia=guardia)
+                .select_related("guardia")
+            )
+            for ins in inscripciones_existentes:
+                otro = ins.guardia
+                if _bloques_se_superponen(
+                    guardia.fecha, guardia.hora_inicio, guardia.hora_fin,
+                    otro.fecha, otro.hora_inicio, otro.hora_fin,
+                ):
+                    return Response(
+                        {"error": "Ya estás inscrito en otro bloque que se superpone con este horario."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
             inscritos_actuales = Inscripcion_Guardia.objects.filter(guardia=guardia).count()
             if inscritos_actuales >= guardia.cupos:
@@ -580,6 +678,12 @@ def desinscribir_guardia(request):
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
+            if _planilla_vencida(guardia.encuesta):
+                return Response(
+                    {"error": "Esta planilla superó su fecha límite y se encuentra bloqueada."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             inscripcion = Inscripcion_Guardia.objects.filter(
                 guardia=guardia, bombero=bombero
             ).first()
@@ -587,6 +691,12 @@ def desinscribir_guardia(request):
                 return Response(
                     {"error": "No estás inscrito en este bloque."},
                     status=status.HTTP_404_NOT_FOUND,
+                )
+
+            if _bloque_vencido(guardia):
+                return Response(
+                    {"error": "Este bloque ya finalizó y no se puede anular la inscripción."},
+                    status=status.HTTP_400_BAD_REQUEST,
                 )
 
             inscripcion.delete()
@@ -630,7 +740,17 @@ def editar_bloque_guardia(request, id_guardia):
 
     try:
         with transaction.atomic():
-            guardia = Guardia.objects.select_for_update().get(id_guardia=id_guardia)
+            guardia = (
+                Guardia.objects.select_for_update()
+                .select_related("encuesta")
+                .get(id_guardia=id_guardia)
+            )
+            if guardia.encuesta.estado == "CERRADA" or _planilla_vencida(guardia.encuesta):
+                return Response(
+                    {"error": "Esta planilla superó su fecha límite y se encuentra bloqueada."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
             inscritos_count = Inscripcion_Guardia.objects.filter(guardia=guardia).count()
 
             if "fecha" in request.data and request.data["fecha"]:
@@ -650,6 +770,29 @@ def editar_bloque_guardia(request, id_guardia):
                 if not nueva_hf:
                     return Response({"error": "Hora de término inválida."}, status=status.HTTP_400_BAD_REQUEST)
                 guardia.hora_fin = nueva_hf
+
+            if guardia.fecha < guardia.encuesta.fecha_inicio or guardia.fecha > guardia.encuesta.fecha_fin:
+                return Response(
+                    {"error": "La fecha del bloque debe estar dentro del rango de la planilla."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            if guardia.hora_inicio == guardia.hora_fin:
+                return Response(
+                    {"error": "La hora de inicio y término no pueden ser iguales."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            otros_bloques = Guardia.objects.filter(encuesta=guardia.encuesta).exclude(id_guardia=guardia.id_guardia)
+            for otro in otros_bloques:
+                if _bloques_se_superponen(
+                    guardia.fecha, guardia.hora_inicio, guardia.hora_fin,
+                    otro.fecha, otro.hora_inicio, otro.hora_fin,
+                ):
+                    return Response(
+                        {"error": "Este bloque se superpone en fecha y horario con otro bloque de la planilla."},
+                        status=status.HTTP_400_BAD_REQUEST,
+                    )
 
             if "cupos" in request.data and request.data["cupos"] is not None:
                 try:
@@ -723,6 +866,11 @@ def cambiar_encargado_planilla(request, id_encuesta):
     encuesta = Encuesta_Guardia.objects.filter(id_encuesta=id_encuesta).first()
     if not encuesta:
         return Response({"error": "Planilla de guardia no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+    if encuesta.estado == "CERRADA" or _planilla_vencida(encuesta):
+        return Response(
+            {"error": "Esta planilla superó su fecha límite y se encuentra bloqueada."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     Guardia.objects.filter(encuesta=encuesta).update(oficial_a_cargo=nuevo_encargado)
     return Response({
@@ -741,9 +889,14 @@ def eliminar_tarea_guardia(request, id_instruccion):
             status=status.HTTP_403_FORBIDDEN,
         )
 
-    tarea = Instruccion_Guardia.objects.filter(id_instruccion=id_instruccion).first()
+    tarea = Instruccion_Guardia.objects.select_related("encuesta").filter(id_instruccion=id_instruccion).first()
     if not tarea:
         return Response({"error": "Tarea no encontrada."}, status=status.HTTP_404_NOT_FOUND)
+    if tarea.encuesta.estado == "CERRADA" or _planilla_vencida(tarea.encuesta):
+        return Response(
+            {"error": "Esta planilla superó su fecha límite y se encuentra bloqueada."},
+            status=status.HTTP_400_BAD_REQUEST,
+        )
 
     tarea.delete()
     return Response({"mensaje": "Tarea eliminada correctamente."}, status=status.HTTP_200_OK)
