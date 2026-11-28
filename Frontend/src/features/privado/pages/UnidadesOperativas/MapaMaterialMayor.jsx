@@ -9,10 +9,10 @@ const CENTRO_CALAMA = [-22.4567, -68.9237]
 const ZOOM_CALAMA = 13
 
 const CONFIG_ESTADOS = {
-  disponible: { etiqueta: 'Disponible', color: '#10b981' },
-  emergencia: { etiqueta: 'En Emergencia', color: '#f59e0b' },
-  servicio: { etiqueta: 'Acto de Servicio', color: '#3b82f6' },
-  taller: { etiqueta: 'Fuera de Servicio', color: '#ef4444' },
+  disponible: { etiqueta: 'Disponible', color: '#27c26e' },
+  emergencia: { etiqueta: 'En Emergencia', color: '#e63946' },
+  servicio: { etiqueta: 'Acto de Servicio', color: '#eab308' },
+  taller: { etiqueta: 'Fuera de Servicio', color: '#8b949e' },
 }
 
 const CACHE_ICONOS = new Map()
@@ -111,7 +111,7 @@ function CapaTeselas({ tema }) {
     <TileLayer
       attribution='&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>'
       url="https://tile.openstreetmap.org/{z}/{x}/{y}.png"
-      className={tema !== 'claro' ? 'mapa-tiles-osm-dark' : ''}
+      className={tema !== 'claro' ? 'mapa-tiles-osm-dark' : undefined}
       maxZoom={19}
       keepBuffer={6}
       updateWhenZooming={false}

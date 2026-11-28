@@ -42,10 +42,10 @@
   --rojo-claro: #e8474d;  /* Rojo claro: detalles y realces */
 
   /* --- Estados operativos (pizarra de carros, HU-13) --- */
-  --disponible: #27c26e;  /* Unidad lista */
-  --emergencia: #e63946;  /* En emergencia */
-  --servicio: #f2a33c;    /* En acto de servicio */
-  --taller: #6b6b76;      /* Fuera de servicio */
+  --disponible: #27c26e;  /* Unidad lista (verde) */
+  --emergencia: #e63946;  /* En emergencia (rojo) */
+  --servicio: #eab308;    /* En acto de servicio (amarillo) */
+  --taller: #8b949e;      /* Fuera de servicio / Taller (gris) */
 
   /* --- Tipografía --- */
   --display: 'Oswald', 'Arial Narrow', sans-serif; /* Títulos */

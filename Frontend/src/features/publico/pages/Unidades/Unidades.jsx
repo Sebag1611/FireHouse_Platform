@@ -36,7 +36,7 @@ export default function Unidades() {
   const lista =
     filtro === 'todos'
       ? unidades
-      : unidades.filter((u) => u.estado === filtro)
+      : unidades.filter((u) => (u.estado || '').toLowerCase() === filtro)
 
   return (
     <>

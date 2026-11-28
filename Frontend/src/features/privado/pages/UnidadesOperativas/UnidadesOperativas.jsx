@@ -15,15 +15,15 @@ const OPCIONES = ['disponible', 'emergencia', 'servicio', 'taller']
 
 // 2. Mapeamos cada clave de la BD a su etiqueta visual y color
 const ESTADOS_OPERATIVOS = {
-  disponible: { etiqueta: 'Disponible', color: 'var(--c-exito, #10b981)' },
-  emergencia: { etiqueta: 'En Emergencia', color: 'var(--c-alerta, #f59e0b)' },
-  servicio:   { etiqueta: 'Acto de Servicio', color: 'var(--c-info, #3b82f6)' },
-  taller:     { etiqueta: 'Fuera de Servicio', color: 'var(--c-peligro, #ef4444)' }
+  disponible: { etiqueta: 'Disponible', color: 'var(--disponible, #27c26e)' },
+  emergencia: { etiqueta: 'En Emergencia', color: 'var(--emergencia, #e63946)' },
+  servicio:   { etiqueta: 'Acto de Servicio', color: 'var(--servicio, #eab308)' },
+  taller:     { etiqueta: 'Fuera de Servicio', color: 'var(--taller, #8b949e)' }
 }
 
 export default function UnidadesOperativas() {
   const { rango, tipo } = useSesion()
-  const API_URL = import.meta.env.VITE_API_URL; 
+  const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'; 
 
   const [unidades, setUnidades] = useState([])
   const [unidadEditandoUbicacion, setUnidadEditandoUbicacion] = useState(null)

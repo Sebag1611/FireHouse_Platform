@@ -145,12 +145,12 @@ export const emergencias = [
 ]
 
 // Etiquetas legibles para cada estado operativo (HU-13)
-// Colores alineados con la versión del equipo (verde/naranjo/azul/rojo).
+// Colores: Disponible (verde), En Emergencia (rojo), Acto de Servicio (amarillo), Fuera de Servicio (gris).
 export const ESTADOS_OPERATIVOS = {
-  disponible: { etiqueta: 'Disponible', color: 'Green' },
-  emergencia: { etiqueta: 'En Emergencia', color: 'Orange' },
-  servicio: { etiqueta: 'Acto de Servicio', color: 'Blue' },
-  taller: { etiqueta: 'Fuera de Servicio', color: 'Red' },
+  disponible: { etiqueta: 'Disponible', color: 'var(--disponible)' },
+  emergencia: { etiqueta: 'En Emergencia', color: 'var(--emergencia)' },
+  servicio: { etiqueta: 'Acto de Servicio', color: 'var(--servicio)' },
+  taller: { etiqueta: 'Fuera de Servicio', color: 'var(--taller)' },
 }
 
 // Total de emergencias atendidas en el año, con desglose por tipo.
