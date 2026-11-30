@@ -340,7 +340,7 @@
 .curso-modal {
   position: relative;
   width: 100%;
-  max-width: 430px;
+  max-width: 460px;
   background: var(--superficie);
   border: 1px solid var(--borde);
   border-top: 4px solid var(--verde-claro);
@@ -419,13 +419,19 @@
 }
 
 .curso-modal__acciones {
-  display: flex;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 12px;
   width: 100%;
 }
 
 .curso-modal__btn {
-  flex: 1;
+  width: 100%;
+  min-width: 0;
+  padding: 12px 16px;
+  white-space: normal;
+  line-height: 1.2;
+  text-align: center;
   justify-content: center;
 }
 
@@ -437,6 +443,15 @@
 
 .curso-modal__btn--peligro:hover {
   background: var(--rojo-osc);
+}
+
+@media (max-width: 480px) {
+  .curso-modal {
+    padding: 24px 18px 20px;
+  }
+  .curso-modal__acciones {
+    grid-template-columns: 1fr;
+  }
 }
 
 .curso-toast {
