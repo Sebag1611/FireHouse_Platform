@@ -305,7 +305,10 @@ export default function Cursos() {
   }
 
   const descargarPDF = (curso) => {
-    descargarCursoPDF(curso, obtenerNombreCreador(curso))
+    const abierta = descargarCursoPDF(curso, obtenerNombreCreador(curso))
+    if (abierta === false) {
+      mostrarToast('Habilita las ventanas emergentes en tu navegador para descargar el PDF.', 'error')
+    }
   }
 
   return (

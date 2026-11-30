@@ -11,8 +11,7 @@
 export function descargarCursoPDF(curso, creador) {
   const ventana = window.open('', '_blank', 'width=800,height=600')
   if (!ventana) {
-    alert('Habilita las ventanas emergentes para descargar el PDF.')
-    return
+    return false
   }
 
   const cerrado = curso.inscritos.length >= curso.cupos

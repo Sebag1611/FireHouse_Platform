@@ -1,0 +1,113 @@
+.ui-toast {
+  position: fixed;
+  bottom: 24px;
+  right: 24px;
+  z-index: 10050;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  max-width: 420px;
+  min-width: 280px;
+  padding: 13px 15px;
+  background: var(--superficie);
+  border: 1px solid var(--borde);
+  border-left: 4px solid var(--disponible);
+  border-radius: var(--radio-sm);
+  box-shadow: var(--sombra);
+  color: var(--humo);
+  font-size: 0.9rem;
+  animation: uiToastSlideIn 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@keyframes uiToastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.ui-toast--error {
+  border-left-color: var(--rojo-claro);
+}
+
+.ui-toast--eliminado {
+  border-left-color: var(--rojo);
+}
+
+.ui-toast--info {
+  border-left-color: #3b82f6;
+}
+
+.ui-toast__icono {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  flex-shrink: 0;
+  background: color-mix(in srgb, var(--disponible) 14%, transparent);
+  color: var(--disponible);
+}
+
+.ui-toast--error .ui-toast__icono {
+  background: color-mix(in srgb, var(--rojo-claro) 14%, transparent);
+  color: var(--rojo-claro);
+}
+
+.ui-toast--eliminado .ui-toast__icono {
+  background: color-mix(in srgb, var(--rojo) 15%, transparent);
+  color: var(--rojo-claro);
+}
+
+.ui-toast--info .ui-toast__icono {
+  background: rgba(59, 130, 246, 0.14);
+  color: #60a5fa;
+}
+
+.ui-toast__contenido {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.38;
+}
+
+.ui-toast__titulo {
+  font-family: var(--display);
+  font-size: 0.92rem;
+  letter-spacing: 0.02em;
+  color: var(--humo);
+}
+
+.ui-toast__mensaje {
+  color: var(--gris);
+  font-size: 0.88rem;
+}
+
+.ui-toast__cerrar {
+  color: var(--gris-tenue);
+  display: grid;
+  place-items: center;
+  padding: 5px;
+  border-radius: var(--radio-sm);
+  transition: var(--transicion);
+}
+
+.ui-toast__cerrar:hover {
+  background: var(--carbon-2);
+  color: var(--humo);
+}
+
+@media (max-width: 520px) {
+  .ui-toast {
+    left: 16px;
+    right: 16px;
+    bottom: 16px;
+    min-width: 0;
+    max-width: none;
+  }
+}

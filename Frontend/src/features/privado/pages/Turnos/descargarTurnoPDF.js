@@ -23,8 +23,7 @@ function formatearFechaCorta(iso) {
 export function descargarTurnoPDF(planilla, encargado) {
   const ventana = window.open('', '_blank', 'width=800,height=600')
   if (!ventana) {
-    alert('Habilita las ventanas emergentes para descargar el PDF.')
-    return
+    return false
   }
 
   const subtitulo =

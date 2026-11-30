@@ -458,7 +458,10 @@ export default function Turnos() {
 
   const descargarPDF = (planilla) => {
     if (!puedeConfigurar) return
-    descargarTurnoPDF(planilla, planilla.encargado)
+    const abierta = descargarTurnoPDF(planilla, planilla.encargado)
+    if (abierta === false) {
+      mostrarToast('Habilita las ventanas emergentes en tu navegador para descargar el PDF.', 'error')
+    }
   }
 
   return (

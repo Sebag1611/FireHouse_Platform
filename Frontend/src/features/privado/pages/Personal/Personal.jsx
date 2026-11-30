@@ -1,7 +1,9 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { useSesion } from '../../context/SesionContext' 
 import { getNivel } from '../../../../data/roles' 
 import { IconoLapiz, IconoOjo, IconoGrupo, IconoBasura } from '../../../../components/ui/Icono'
+import ModalConfirmacion from '../../../../components/ui/ModalConfirmacion'
+import ToastNotificacion from '../../../../components/ui/ToastNotificacion'
 import FormCrearPersonal from './FormCrearPersonal'
 import FormEditarPersonal from './FormEditarPersonal'
 import '../../estilos-panel.css'
@@ -44,16 +46,25 @@ export default function Personal() {
   const [editando, setEditando] = useState(null)
   const [aspiranteAscenso, setAspiranteAscenso] = useState(null)
   const [bomberoAEliminar, setBomberoAEliminar] = useState(null)
+  const [eliminandoBombero, setEliminandoBombero] = useState(false)
 
   // Estado para notificaciones Toast elegantes
   const [toast, setToast] = useState(null)
+  const timerToastRef = useRef(null)
 
   const mostrarNotificacion = (mensaje, tipo = 'exito') => {
+    if (timerToastRef.current) clearTimeout(timerToastRef.current)
     setToast({ mensaje, tipo })
-    setTimeout(() => {
+    timerToastRef.current = setTimeout(() => {
       setToast(null)
     }, 4000)
   }
+
+  useEffect(() => {
+    return () => {
+      if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    }
+  }, [])
 
   // 1. GET: Cargar bomberos y aspirantes
   const cargarPersonal = async () => {
@@ -124,6 +135,7 @@ export default function Personal() {
   const ejecutarEliminacionBombero = async () => {
     if (!bomberoAEliminar) return
     try {
+      setEliminandoBombero(true)
       const respuesta = await fetch(`${API_URL}/api/Administracion/eliminar-bombero/${encodeURIComponent(bomberoAEliminar.rut)}/`, {
         method: 'DELETE',
         headers: { 'Content-Type': 'application/json' }
@@ -131,7 +143,7 @@ export default function Personal() {
 
       const data = await respuesta.json()
       if (respuesta.ok) {
-        mostrarNotificacion(data.mensaje || "Bombero eliminado del registro exitosamente.", 'exito')
+        mostrarNotificacion(data.mensaje || "Bombero eliminado del registro exitosamente.", 'eliminado')
         setBomberoAEliminar(null)
         await cargarPersonal()
       } else {
@@ -140,6 +152,8 @@ export default function Personal() {
     } catch (error) {
       console.error(error)
       mostrarNotificacion("Error de conexión al intentar eliminar.", 'error')
+    } finally {
+      setEliminandoBombero(false)
     }
   }
 
@@ -196,43 +210,7 @@ export default function Personal() {
 
   return (
     <>
-      {/* NOTIFICACIÓN FLOTANTE PERSONALIZADA */}
-      {toast && (
-        <div style={{
-          position: 'fixed',
-          top: 24,
-          right: 24,
-          zIndex: 9999,
-          display: 'flex',
-          alignItems: 'center',
-          gap: 12,
-          padding: '12px 20px',
-          borderRadius: 8,
-          background: '#1a1f1d',
-          borderLeft: `4px solid ${toast.tipo === 'exito' ? '#10b981' : '#ef4444'}`,
-          boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.6)',
-          color: '#ffffff',
-          fontSize: 14,
-          fontWeight: 500,
-          animation: 'fadeIn 0.25s ease-out'
-        }}>
-          <span>{toast.mensaje}</span>
-          <button 
-            onClick={() => setToast(null)}
-            style={{
-              background: 'none',
-              border: 'none',
-              color: 'var(--gris-tenue)',
-              cursor: 'pointer',
-              fontSize: 18,
-              lineHeight: 1,
-              marginLeft: 8
-            }}
-          >
-            ×
-          </button>
-        </div>
-      )}
+      <ToastNotificacion notificacion={toast} onCerrar={() => setToast(null)} />
 
       <div className="vista-head">
         <h1>Personal</h1>
@@ -425,50 +403,22 @@ export default function Personal() {
       )}
 
       {/* MODAL CONFIRMACIÓN ELIMINACIÓN BOMBERO */}
-      {bomberoAEliminar && (
-        <div className="modal-fondo" role="dialog" aria-modal="true">
-          <div className="modal" style={{ maxWidth: 440 }}>
-            <div className="modal__head">
-              <h2 className="modal__titulo" style={{ color: '#ef4444' }}>Confirmar baja</h2>
-              <button className="modal__cerrar" onClick={() => setBomberoAEliminar(null)}>×</button>
-            </div>
-
-            <div style={{ padding: '16px 0', fontSize: 14, color: 'var(--gris-tenue)', lineHeight: 1.5 }}>
-              ¿Estás seguro de que deseas eliminar a{' '}
-              <strong style={{ color: '#fff' }}>
-                {bomberoAEliminar.nombre || `${bomberoAEliminar.nombres || ''} ${bomberoAEliminar.apellidos || ''}`.trim()}
-              </strong>{' '}
-              ({bomberoAEliminar.rut}) de la dotación oficial de bomberos?
-              <p style={{ margin: '12px 0 0', fontSize: 13, color: '#f87171' }}>
-                Esta acción removerá su ficha de bombero activo de forma irreversible.
-              </p>
-            </div>
-
-            <div className="modal__acciones" style={{ marginTop: 12 }}>
-              <button 
-                type="button" 
-                className="btn btn-fantasma" 
-                onClick={() => setBomberoAEliminar(null)}
-              >
-                Cancelar
-              </button>
-              <button 
-                type="button" 
-                className="btn" 
-                onClick={ejecutarEliminacionBombero}
-                style={{ 
-                  background: '#ef4444', 
-                  borderColor: '#ef4444', 
-                  color: '#ffffff',
-                  fontWeight: '600'
-                }}
-              >
-                Sí, eliminar
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ModalConfirmacion
+        abierta={Boolean(bomberoAEliminar)}
+        variante="peligro"
+        titulo="Confirmar baja del registro"
+        subtitulo={
+          bomberoAEliminar
+            ? `${bomberoAEliminar.nombre || `${bomberoAEliminar.nombres || ''} ${bomberoAEliminar.apellidos || ''}`.trim()} · ${bomberoAEliminar.rut}`
+            : ''
+        }
+        detalle="Esta acción removerá su ficha de bombero activo de la dotación oficial de forma irreversible."
+        textoConfirmar="Sí, eliminar"
+        textoCancelar="Cancelar"
+        procesando={eliminandoBombero}
+        onConfirmar={ejecutarEliminacionBombero}
+        onCancelar={() => !eliminandoBombero && setBomberoAEliminar(null)}
+      />
     </>
   )
 }

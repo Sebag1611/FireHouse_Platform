@@ -1,6 +1,8 @@
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useCallback, useRef } from 'react'
 import { useSesion } from '../../context/SesionContext'
 import { IconoLapiz, IconoBasura, IconoSubir, IconoOjo } from '../../../../components/ui/Icono'
+import ModalConfirmacion from '../../../../components/ui/ModalConfirmacion'
+import ToastNotificacion from '../../../../components/ui/ToastNotificacion'
 import FormNoticia from './FormNoticia'
 import '../../estilos-panel.css'
 import './NoticiasInternas.css'
@@ -33,7 +35,25 @@ export default function NoticiasInternas() {
   const [noticias, setNoticias] = useState([])
   const [cargando, setCargando] = useState(true)
   const [editando, setEditando] = useState(null)
+  const [noticiaAEliminar, setNoticiaAEliminar] = useState(null)
+  const [eliminando, setEliminando] = useState(false)
+  const [toast, setToast] = useState(null)
+  const timerToastRef = useRef(null)
   const API_URL = import.meta.env.VITE_API_URL || 'http://localhost:8000'
+
+  const mostrarToast = useCallback((mensaje, tipoToast = 'exito', titulo = '') => {
+    if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    setToast({ mensaje, tipo: tipoToast, titulo })
+    timerToastRef.current = setTimeout(() => {
+      setToast(null)
+    }, 3600)
+  }, [])
+
+  useEffect(() => {
+    return () => {
+      if (timerToastRef.current) clearTimeout(timerToastRef.current)
+    }
+  }, [])
 
   // 1. Cargar noticias desde el Backend
   const cargarNoticias = async () => {
@@ -45,6 +65,7 @@ export default function NoticiasInternas() {
       setNoticias(data)
     } catch (err) {
       console.error(err)
+      mostrarToast('No se pudieron cargar las noticias.', 'error', 'Error de carga')
     } finally {
       setCargando(false)
     }
@@ -77,9 +98,9 @@ export default function NoticiasInternas() {
           const texto = await res.text()
           try {
             const errJson = JSON.parse(texto)
-            alert(errJson.error || 'No se pudo editar la noticia.')
+            mostrarToast(errJson.error || 'No se pudo editar la noticia.', 'error', 'No se pudo guardar')
           } catch {
-            alert(`Error del servidor (${res.status}).`)
+            mostrarToast(`Error del servidor (${res.status}).`, 'error', 'No se pudo guardar')
           }
           return
         }
@@ -103,9 +124,9 @@ export default function NoticiasInternas() {
           const texto = await res.text()
           try {
             const errJson = JSON.parse(texto)
-            alert(errJson.error || 'No se pudo publicar la noticia.')
+            mostrarToast(errJson.error || 'No se pudo publicar la noticia.', 'error', 'No se pudo publicar')
           } catch {
-            alert(`Error del servidor (${res.status}).`)
+            mostrarToast(`Error del servidor (${res.status}).`, 'error', 'No se pudo publicar')
           }
           return
         }
@@ -114,32 +135,43 @@ export default function NoticiasInternas() {
       // Recargar lista actualizada desde Supabase/Django
       await cargarNoticias()
       setEditando(null)
+      mostrarToast(
+        datos.id ? 'Los cambios de la noticia fueron guardados.' : 'La noticia fue publicada correctamente.',
+        'exito',
+        datos.id ? 'Noticia actualizada' : 'Noticia publicada'
+      )
     } catch (err) {
       console.error(err)
-      alert('Error de conexión al procesar la noticia.')
+      mostrarToast('Error de conexión al procesar la noticia.', 'error', 'Error de conexión')
     }
   }
 
-  // 3. Eliminar noticia en Django
-  const eliminar = async (id) => {
-    if (!window.confirm('¿Eliminar esta noticia? Esta acción no se puede deshacer.')) return
+  // 3. Eliminar noticia en Django (confirmado desde el modal in-app)
+  const confirmarEliminacion = async () => {
+    if (!noticiaAEliminar) return
+    const { id, titulo } = noticiaAEliminar
 
     try {
+      setEliminando(true)
       const res = await fetch(`${API_URL}/api/Administracion/noticias/eliminar/${id}/?rut=${rut}`, {
         method: 'DELETE'
       })
 
-      const resData = await res.json()
+      const resData = await res.json().catch(() => ({}))
       if (!res.ok) {
-        alert(resData.error || 'Error al eliminar la noticia.')
+        mostrarToast(resData.error || 'Error al eliminar la noticia.', 'error', 'No se pudo eliminar')
         return
       }
 
       // Filtramos en pantalla
       setNoticias((prev) => prev.filter((n) => n.id !== id))
+      setNoticiaAEliminar(null)
+      mostrarToast(`«${titulo}» se eliminó del portal.`, 'eliminado', 'Noticia eliminada')
     } catch (err) {
       console.error(err)
-      alert('Error de conexión al eliminar.')
+      mostrarToast('Error de conexión al eliminar la noticia.', 'error', 'Error de conexión')
+    } finally {
+      setEliminando(false)
     }
   }
 
@@ -197,7 +229,7 @@ export default function NoticiasInternas() {
                       <button className="btn-mini" onClick={() => setEditando(n)}>
                         <IconoLapiz width={13} /> Editar
                       </button>
-                      <button className="btn-mini btn-mini--peligro" onClick={() => eliminar(n.id)}>
+                      <button className="btn-mini btn-mini--peligro" onClick={() => setNoticiaAEliminar(n)}>
                         <IconoBasura width={13} /> Eliminar
                       </button>
                     </div>
@@ -217,6 +249,28 @@ export default function NoticiasInternas() {
           onCerrar={() => setEditando(null)}
         />
       )}
+
+      <ModalConfirmacion
+        abierta={Boolean(noticiaAEliminar)}
+        variante="peligro"
+        titulo="¿Eliminar esta noticia?"
+        subtitulo={
+          noticiaAEliminar
+            ? `${noticiaAEliminar.titulo}${noticiaAEliminar.categoria ? ` · ${noticiaAEliminar.categoria}` : ''}`
+            : ''
+        }
+        detalle="Esta acción eliminará la noticia de forma permanente y no se puede deshacer."
+        textoConfirmar="Sí, eliminar noticia"
+        textoCancelar="Cancelar"
+        procesando={eliminando}
+        onConfirmar={confirmarEliminacion}
+        onCancelar={() => !eliminando && setNoticiaAEliminar(null)}
+      />
+
+      <ToastNotificacion
+        notificacion={toast}
+        onCerrar={() => setToast(null)}
+      />
     </>
   )
 }
