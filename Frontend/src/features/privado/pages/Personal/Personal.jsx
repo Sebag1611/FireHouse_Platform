@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import { useSesion } from '../../context/SesionContext' 
-import { getNivel } from '../../../../data/roles' 
+import { getNivel, OPCIONES_RANGOS, normalizarRango } from '../../../../data/roles' 
 import { IconoLapiz, IconoOjo, IconoGrupo, IconoBasura } from '../../../../components/ui/Icono'
 import ModalConfirmacion from '../../../../components/ui/ModalConfirmacion'
 import ToastNotificacion from '../../../../components/ui/ToastNotificacion'
@@ -16,15 +16,6 @@ const estadoBombero = {
   baja: { etiqueta: 'De baja', color: 'var(--gris-tenue)' },
 }
 
-const OPCIONES_RANGOS = [
-  { clave: 'Bombero', nombre: 'Bombero' },
-  { clave: 'Teniente 3', nombre: 'Teniente 3' },
-  { clave: 'Teniente 2', nombre: 'Teniente 2' },
-  { clave: 'Teniente 1', nombre: 'Teniente 1' },
-  { clave: 'Capitán', nombre: 'Capitán' },
-  { clave: 'Director', nombre: 'Director' }
-]
-
 const OPCIONES_NIVELES = [
   'Nivel 1',
   'Nivel 2',
@@ -39,7 +30,9 @@ export default function Personal() {
 
   const rangoActual = rango ? rango.toLowerCase() : ''
   const tipoActual = tipo ? tipo.toLowerCase() : ''
-  const puedeModificar = ['capitán', 'capitan', 'director'].includes(rangoActual) || ['capitán', 'capitan', 'director'].includes(tipoActual)
+  const puedeModificar = ['capitán', 'capitan', 'director'].some(
+    (rol) => rangoActual.includes(rol) || tipoActual.includes(rol)
+  )
 
   const [personal, setPersonal] = useState([])
   const [creando, setCreando] = useState(false)
@@ -174,7 +167,7 @@ export default function Personal() {
         direccion: formData.direccion || "Sin dirección",
         fecha_ingreso: formData.ingreso || new Date().toISOString().split('T')[0],
         rango: formData.rango,
-        nivel: "Nivel 1"
+        nivel: formData.nivel || "Nivel 1"
       }
 
       const respuesta = await fetch(`${API_URL}${endpoint}`, {
@@ -336,7 +329,7 @@ export default function Personal() {
                   return (
                     <tr key={b.rut}>
                       <td className="tabla__nombre">{b.nombre || `${b.nombres || ''} ${b.apellidos || ''}`.trim()}</td>
-                      <td style={{ fontWeight: '500' }}>{b.rango || 'Sin rango'}</td>
+                      <td style={{ fontWeight: '500' }}>{normalizarRango(b.rango)}</td>
                       <td><span className="chip" style={{ '--c': nivelData.color }}>{b.nivel || nivelData.etiqueta}</span></td>
                       <td><span className="chip" style={{ '--c': est.color }}>{est.etiqueta}</span></td>
                       <td>{b.fecha_ingreso || b.ingreso || '-'}</td>

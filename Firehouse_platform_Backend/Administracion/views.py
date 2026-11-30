@@ -23,6 +23,7 @@ from Operacion.models import *
 from .servicios_email import enviar_codigo_recuperacion
 import jwt
 from .jwt_utils import generar_tokens, decodificar_token, obtener_token_de_request, jwt_requerido
+from .rangos import normalizar_rango
 
 # 2. CONSTANTES Y CONFIGURACIONES
 ROLES_AUTORIZADOS_NOTICIAS = [
@@ -187,6 +188,9 @@ def crear_bombero(request):
             status=status.HTTP_400_BAD_REQUEST
         )
 
+    rango_normalizado = normalizar_rango(request.data.get('rango'))
+    nivel_bombero = request.data.get('nivel') or 'Nivel 1'
+
     try:
         with transaction.atomic():
             persona = Persona.objects.create(
@@ -202,8 +206,8 @@ def crear_bombero(request):
             Bombero.objects.create(
                 rut=persona,
                 fecha_ingreso=request.data.get('fecha_ingreso') or datetime.now().date(),
-                rango=request.data.get('rango') or 'Bombero',
-                nivel=request.data.get('nivel') or 'Nivel 1',
+                rango=rango_normalizado,
+                nivel=nivel_bombero,
                 estado=True
             )
             
@@ -219,8 +223,8 @@ def crear_bombero(request):
             "rut": persona.rut,
             "nombre": persona.nombres,
             "apellido": persona.apellidos,
-            "rango": request.data.get('rango'),
-            "nivel": request.data.get('nivel')
+            "rango": rango_normalizado,
+            "nivel": nivel_bombero
         },
         status=status.HTTP_201_CREATED
     )
@@ -257,14 +261,15 @@ def cambiar_rango_bombero(request):
         persona_bombero = Persona.objects.get(rut=formatear_rut(rut_bombero))
         bombero = Bombero.objects.get(rut=persona_bombero)
 
-        bombero.rango = nuevo_rango
+        rango_normalizado = normalizar_rango(nuevo_rango)
+        bombero.rango = rango_normalizado
         bombero.save()
 
         return Response(
             {
                 "mensaje": "Rango actualizado correctamente",
                 "bombero": persona_bombero.nombres,
-                "nuevo_rango": nuevo_rango
+                "nuevo_rango": rango_normalizado
             },
             status=status.HTTP_200_OK
         )
@@ -306,7 +311,7 @@ def editar_bombero(request, rut_bombero=None, **kwargs):
         if 'nivel' in request.data and request.data['nivel']:
             bombero.nivel = request.data['nivel']
         if 'rango' in request.data and request.data['rango']:
-            bombero.rango = request.data['rango']
+            bombero.rango = normalizar_rango(request.data['rango'])
         if 'estado' in request.data:
             estado_raw = request.data['estado']
             bombero.estado = estado_raw if isinstance(estado_raw, bool) else str(estado_raw).lower() in ['activo', 'true']
@@ -319,7 +324,7 @@ def editar_bombero(request, rut_bombero=None, **kwargs):
         return Response({
             "mensaje": "Bombero actualizado correctamente.",
             "rut": persona.rut,
-            "rango": bombero.rango,
+            "rango": normalizar_rango(bombero.rango),
             "nivel": bombero.nivel,
             "estado": "activo" if bombero.estado else "inactivo",
             "telefono": persona.telefono,
@@ -443,7 +448,7 @@ def ascender_aspirante(request, rut_bombero=None, **kwargs):
         return Response({"error": "RUT no proporcionado."}, status=status.HTTP_400_BAD_REQUEST)
 
     rut_objetivo = formatear_rut(rut_objetivo)
-    rango = request.data.get('rango', 'Bombero')
+    rango = normalizar_rango(request.data.get('rango', 'Bombero'))
     nivel = request.data.get('nivel', 'Nivel 1')
     fecha_ingreso = request.data.get('fecha_ingreso') or datetime.now().date()
 
@@ -524,7 +529,7 @@ def obtener_perfil(request):
         aspirante = Aspirante.objects.filter(rut=persona).first() if not bombero else None
 
         tipo_usuario = "Bombero" if bombero else ("Aspirante" if aspirante else "Personal")
-        rango = bombero.rango if bombero else (tipo_usuario)
+        rango = normalizar_rango(bombero.rango) if bombero else (tipo_usuario)
         nivel = bombero.nivel if bombero else None
         fecha_ingreso = None
         if bombero and bombero.fecha_ingreso:
@@ -605,7 +610,7 @@ def inicio_sesion(request):
                     "correo": persona.correo,
                     "telefono": persona.telefono,
                     "direccion": persona.direccion,
-                    "rango": bombero.rango,
+                    "rango": normalizar_rango(bombero.rango),
                     "nivel": bombero.nivel
                 },
                 status=status.HTTP_200_OK
@@ -1015,7 +1020,7 @@ def listar_personal(request):
                 "telefono": persona.telefono or "",
                 "correo": persona.correo or "",
                 "direccion": persona.direccion or "",
-                "rango": b.rango or "Bombero",
+                "rango": normalizar_rango(b.rango),
                 "nivel": b.nivel or "Operativo",
                 "tipo_usuario": "Bombero",
                 "fecha_ingreso": str(b.fecha_ingreso) if b.fecha_ingreso else "",

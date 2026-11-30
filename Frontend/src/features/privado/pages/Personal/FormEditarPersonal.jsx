@@ -2,13 +2,7 @@ import { useState } from 'react'
 import { IconoCerrar, IconoCheck } from '../../../../components/ui/Icono'
 import { formatearTelefono } from '../../../../data/formatoChileno'
 import { telefonoValido, correoValido } from '../../../../data/validaciones'
-
-const OPCIONES_RANGOS = [
-  { clave: 'Bombero', nombre: 'Bombero' },
-  { clave: 'Teniente', nombre: 'Teniente' },
-  { clave: 'Capitán', nombre: 'Capitán' },
-  { clave: 'Director', nombre: 'Director' }
-]
+import { OPCIONES_RANGOS, normalizarRango } from '../../../../data/roles'
 
 export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
   // Garantizar que estado sea siempre 'activo' o 'inactivo'
@@ -17,7 +11,7 @@ export default function FormEditarPersonal({ bombero, onGuardar, onCerrar }) {
     : 'activo'
 
   const [form, setForm] = useState({
-    rango: bombero?.rango || 'Bombero',
+    rango: normalizarRango(bombero?.rango),
     nivel: bombero?.nivel || 'Nivel 1',
     estado: estadoInicial,
     telefono: bombero?.telefono || '',

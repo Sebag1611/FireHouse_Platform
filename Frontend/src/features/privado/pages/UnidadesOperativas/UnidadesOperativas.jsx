@@ -32,7 +32,9 @@ export default function UnidadesOperativas() {
   const tipoActual = tipo ? tipo.toLowerCase() : ''
 
   const rolesAutorizados = ['capitán', 'capitan', 'director', 'teniente']
-  const tienePermiso = rolesAutorizados.includes(rangoActual) || rolesAutorizados.includes(tipoActual)
+  const tienePermiso = rolesAutorizados.some(
+    (rol) => rangoActual.includes(rol) || tipoActual.includes(rol)
+  )
 
   const puedeCambiar = tienePermiso
   const puedeMover = tienePermiso

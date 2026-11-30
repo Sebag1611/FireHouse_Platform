@@ -62,7 +62,10 @@ export default function PanelLayout({ children }) {
     if (!item.rolesPermitidos) return true
     const rangoActual = rango ? rango.toLowerCase() : ''
     const tipoActual = tipo ? tipo.toLowerCase() : ''
-    return item.rolesPermitidos.includes(rangoActual) || item.rolesPermitidos.includes(tipoActual)
+    return item.rolesPermitidos.some((rol) => {
+      const r = String(rol).toLowerCase()
+      return rangoActual.includes(r) || tipoActual.includes(r)
+    })
   }
 
   const seccionesVisibles = SECCIONES

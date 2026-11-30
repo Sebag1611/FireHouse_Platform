@@ -176,7 +176,7 @@ export const NIVELES = {
 // Rangos oficiales, con su número identificador y nombre real.
 // El "orden" respeta la jerarquía de la compañía.
 export const RANGOS = [
-  { id: 'director', numero: 73, nombre: 'Directora', persona: 'Evelyn Cruz Cruz', nivel: 'ADMIN', orden: 1 },
+  { id: 'director', numero: 73, nombre: 'Director', persona: 'Evelyn Cruz Cruz', nivel: 'ADMIN', orden: 1 },
   { id: 'capitan', numero: 43, nombre: 'Capitán', persona: 'Ivan Villagra Pacan', nivel: 'ADMIN', orden: 2 },
   { id: 'teniente1', numero: 301, nombre: 'Teniente Primero', persona: 'Jeferson Araya', nivel: 'OPERATIVO_MANDO', orden: 3 },
   { id: 'teniente2', numero: 302, nombre: 'Teniente Segundo', persona: 'Omar Cruz', nivel: 'OPERATIVO_MANDO', orden: 4 },
@@ -192,11 +192,128 @@ export const RANGOS = [
   { id: 'aspirante', numero: null, nombre: 'Aspirante', persona: 'Voluntario en formación', nivel: 'BOMBERO', orden: 11 },
 ]
 
+// Opciones canónicas de rango para formularios de personal (deben coincidir con el backend)
+export const OPCIONES_RANGOS = [
+  { clave: 'Bombero', nombre: 'Bombero' },
+  { clave: 'Teniente', nombre: 'Teniente' },
+  { clave: 'Capitán', nombre: 'Capitán' },
+  { clave: 'Director', nombre: 'Director/a' },
+]
+
+const RANGO_TENIENTE_GENERICO = {
+  id: 'teniente',
+  numero: null,
+  nombre: 'Teniente',
+  persona: 'Oficial operativo',
+  nivel: 'OPERATIVO_MANDO',
+  orden: 3,
+}
+
+const RANGO_BOMBERO_BASE = RANGOS.find((r) => r.id === 'bombero')
+
+const MAPA_CANONICO = {
+  bombero: 'Bombero',
+  bomberos: 'Bombero',
+  voluntario: 'Bombero',
+  aspirante: 'Aspirante',
+  teniente: 'Teniente',
+  'teniente 1': 'Teniente 1',
+  teniente1: 'Teniente 1',
+  'teniente primero': 'Teniente 1',
+  'teniente 1°': 'Teniente 1',
+  'teniente 1º': 'Teniente 1',
+  'teniente 2': 'Teniente 2',
+  teniente2: 'Teniente 2',
+  'teniente segundo': 'Teniente 2',
+  'teniente 2°': 'Teniente 2',
+  'teniente 2º': 'Teniente 2',
+  'teniente 3': 'Teniente 3',
+  teniente3: 'Teniente 3',
+  'teniente tercero': 'Teniente 3',
+  'teniente 3°': 'Teniente 3',
+  'teniente 3º': 'Teniente 3',
+  'ayudante 1': 'Ayudante 1',
+  ayudante1: 'Ayudante 1',
+  'ayudante primero': 'Ayudante 1',
+  'ayudante 2': 'Ayudante 2',
+  ayudante2: 'Ayudante 2',
+  'ayudante segundo': 'Ayudante 2',
+  secretario: 'Secretario',
+  secretaria: 'Secretaria',
+  tesorero: 'Tesorero',
+  tesorera: 'Tesorera',
+  capitan: 'Capitán',
+  director: 'Director',
+  directora: 'Director',
+}
+
+const ALIAS_ID_RANGO = {
+  bombero: 'bombero',
+  bomberos: 'bombero',
+  voluntario: 'bombero',
+  aspirante: 'aspirante',
+  'teniente 1': 'teniente1',
+  teniente1: 'teniente1',
+  'teniente primero': 'teniente1',
+  'teniente 1°': 'teniente1',
+  'teniente 1º': 'teniente1',
+  'teniente 2': 'teniente2',
+  teniente2: 'teniente2',
+  'teniente segundo': 'teniente2',
+  'teniente 2°': 'teniente2',
+  'teniente 2º': 'teniente2',
+  'teniente 3': 'teniente3',
+  teniente3: 'teniente3',
+  'teniente tercero': 'teniente3',
+  'teniente 3°': 'teniente3',
+  'teniente 3º': 'teniente3',
+  'ayudante 1': 'ayudante1',
+  ayudante1: 'ayudante1',
+  'ayudante primero': 'ayudante1',
+  'ayudante 2': 'ayudante2',
+  ayudante2: 'ayudante2',
+  'ayudante segundo': 'ayudante2',
+  secretario: 'secretario',
+  secretaria: 'secretario',
+  tesorero: 'tesorero',
+  tesorera: 'tesorero',
+  capitan: 'capitan',
+  director: 'director',
+  directora: 'director',
+}
+
+function limpiarClaveRango(valor) {
+  return String(valor || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, ' ')
+}
+
+export function normalizarRango(valor, fallback = 'Bombero') {
+  const texto = String(valor || '').trim()
+  if (!texto) return fallback
+  const clave = limpiarClaveRango(texto)
+  return MAPA_CANONICO[clave] ?? texto
+}
+
 // --- Helpers ---
 
-// Devuelve el objeto de rango a partir de su id
+// Devuelve el objeto de rango a partir de su id o nombre registrado en BD
 export function getRango(idRango) {
-  return RANGOS.find((r) => r.id === idRango) ?? RANGOS[0]
+  const clave = limpiarClaveRango(idRango)
+  if (!clave) return RANGO_BOMBERO_BASE
+  if (clave === 'teniente') return RANGO_TENIENTE_GENERICO
+
+  const idNormalizado = ALIAS_ID_RANGO[clave] ?? clave
+  const encontrado = RANGOS.find((r) => r.id === idNormalizado)
+  if (encontrado) return encontrado
+
+  return {
+    ...RANGO_BOMBERO_BASE,
+    nombre: String(idRango).trim() || RANGO_BOMBERO_BASE.nombre,
+  }
 }
 
 // Devuelve el nivel de permiso de un rango
@@ -227,5 +344,5 @@ export const TENIENTES = RANGOS.filter((r) => r.id.startsWith('teniente'))
 
 // ¿El rango es uno de los tenientes?
 export function esTeniente(idRango) {
-  return idRango.startsWith('teniente')
+  return limpiarClaveRango(idRango).includes('teniente')
 }

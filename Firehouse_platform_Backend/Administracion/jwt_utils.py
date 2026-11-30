@@ -4,6 +4,7 @@ from django.conf import settings
 from rest_framework import authentication, exceptions, permissions
 from functools import wraps
 from .models import Persona, Bombero, Aspirante
+from .rangos import normalizar_rango
 
 JWT_SECRET = getattr(settings, 'SECRET_KEY', 'firehouse-secret-key-fallback')
 JWT_ALGORITHM = 'HS256'
@@ -35,7 +36,7 @@ def generar_tokens(persona, bombero=None, aspirante=None):
 
     if bombero:
         tipo_usuario = "Bombero"
-        rango = bombero.rango or ""
+        rango = normalizar_rango(bombero.rango) if bombero.rango else ""
         nivel = bombero.nivel or ""
     elif aspirante:
         tipo_usuario = "Aspirante"

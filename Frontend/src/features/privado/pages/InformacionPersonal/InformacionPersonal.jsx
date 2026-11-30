@@ -4,7 +4,7 @@ import {
   estadosDisponibilidad,
   regimenesLaborales,
 } from '../../../../data/personal'
-import { getRango } from '../../../../data/roles'
+import { getRango, normalizarRango } from '../../../../data/roles'
 import { formatearRutConGuion } from '../../../../data/formatoChileno'
 import {
   IconoPersona, IconoCorreo, IconoUbicacion, IconoReloj, IconoCalendario, IconoEscudo
@@ -173,7 +173,9 @@ export default function InformacionPersonal() {
                       {p.tipo_usuario === 'Aspirante' ? (
                         'Aspirante en formación'
                       ) : (
-                        rangoInfo.numero ? `${rangoInfo.numero} · ${rangoInfo.nombre}` : (p.rango || 'Bombero')
+                        rangoInfo.numero
+                          ? `${rangoInfo.numero} · ${rangoInfo.nombre}`
+                          : (rangoInfo.nombre || normalizarRango(p.rango))
                       )}
                       {p.nivel && ` · ${p.nivel}`}
                     </span>

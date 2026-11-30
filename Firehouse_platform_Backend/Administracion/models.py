@@ -32,6 +32,11 @@ class Bombero(models.Model):
     nivel = models.CharField(max_length=100)
     estado = models.BooleanField(default=True)
 
+    def save(self, *args, **kwargs):
+        from .rangos import normalizar_rango
+        self.rango = normalizar_rango(self.rango)
+        super().save(*args, **kwargs)
+
     def __str__(self):
         return f"Bombero: {self.rut}"
 

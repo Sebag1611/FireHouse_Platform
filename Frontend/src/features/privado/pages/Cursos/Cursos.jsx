@@ -17,7 +17,9 @@ export default function Cursos() {
   const rangoActual = rango ? rango.toLowerCase() : ''
   const tipoActual = tipo ? tipo.toLowerCase() : ''
 
-  const esOficial = ['capitán', 'capitan', 'director', 'teniente'].includes(rangoActual) || ['capitán', 'capitan', 'director', 'teniente'].includes(tipoActual)
+  const esOficial = ['capitán', 'capitan', 'director', 'teniente'].some(
+    (rol) => rangoActual.includes(rol) || tipoActual.includes(rol)
+  )
 
   const gestiona = esOficial      
   const puedeInscribirse = true 

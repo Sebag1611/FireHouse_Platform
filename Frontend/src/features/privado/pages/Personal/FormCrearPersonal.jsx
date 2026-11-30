@@ -4,13 +4,20 @@ import {
   limpiarRut, formatearRutConGuion, formatearTelefono,
 } from '../../../../data/formatoChileno'
 import { rutFormatoValido, telefonoValido, correoValido } from '../../../../data/validaciones'
+import { OPCIONES_RANGOS } from '../../../../data/roles'
+
+const OPCIONES_CREAR_PERSONAL = [
+  OPCIONES_RANGOS[0],
+  { clave: 'Aspirante', nombre: 'Aspirante' },
+  ...OPCIONES_RANGOS.slice(1),
+]
 
 export default function FormCrearPersonal({ onGuardar, onCerrar }) {
   const [form, setForm] = useState({
     nombres: '',
     apellidos: '',
     rut: '',
-    rango: 'bombero',
+    rango: 'Bombero',
     nivel: 'Nivel 1',
     telefono: '',
     correo: '',
@@ -110,11 +117,11 @@ export default function FormCrearPersonal({ onGuardar, onCerrar }) {
               value={form.rango}
               onChange={(e) => cambiar('rango', e.target.value)}
             >
-              <option value="bombero">Bombero</option>
-              <option value="aspirante">Aspirante</option>
-              <option value="teniente">Teniente</option>
-              <option value="capitán">Capitán</option>
-              <option value="director">Director</option>
+              {OPCIONES_CREAR_PERSONAL.map((r) => (
+                <option key={r.clave} value={r.clave}>
+                  {r.nombre}
+                </option>
+              ))}
             </select>
           </label>
 
