@@ -153,6 +153,28 @@ export const ESTADOS_OPERATIVOS = {
   taller: { etiqueta: 'Fuera de Servicio', color: 'var(--taller)' },
 }
 
+// Fotos oficiales de las unidades de Material Mayor (en public/unidades/)
+// posicion ajusta el encuadre object-position para que el carro quede centrado.
+export const FOTOS_UNIDADES = {
+  'B-3': { src: '/unidades/b-3.png', posicion: '60% 55%' },
+  'BT-3': { src: '/unidades/BT-3.jpg', posicion: '44% 48%' },
+  'BX-3': { src: '/unidades/bx-3.png', posicion: '50% 50%' },
+  'J-3': { src: '/unidades/j-3.png', posicion: '45% 55%' },
+  'RH-3': { src: '/unidades/rh-3.png', posicion: '52% 52%' },
+}
+
+export function obtenerFotoUnidad(unidad) {
+  if (!unidad) return null
+  const clave = String(
+    unidad.id_material || unidad.codigo || unidad.id || unidad.nombre || ''
+  )
+    .trim()
+    .toUpperCase()
+  if (FOTOS_UNIDADES[clave]) return FOTOS_UNIDADES[clave]
+  const coincidencia = Object.keys(FOTOS_UNIDADES).find((k) => clave.includes(k))
+  return coincidencia ? FOTOS_UNIDADES[coincidencia] : null
+}
+
 // Total de emergencias atendidas en el año, con desglose por tipo.
 // Se muestra en NÚMEROS (no porcentajes), tanto en la cara pública
 // como en el panel interno. La suma del desglose da el total.

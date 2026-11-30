@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react'
-import { ESTADOS_OPERATIVOS } from '../../../../data/contenidoPublico'
+import { ESTADOS_OPERATIVOS, obtenerFotoUnidad } from '../../../../data/contenidoPublico'
 import EstadoBadge from '../../../../components/ui/EstadoBadge'
 import { IconoCamion } from '../../../../components/ui/Icono'
 import './Unidades.css'
@@ -84,14 +84,25 @@ export default function Unidades() {
             <p className="vacio">No hay unidades en este estado por ahora.</p>
           ) : (
             <div className="unidades-grid">
-              {lista.map((u) => (
-                <article className="unidad-card" key={u.id_material}>
-                  <div className="unidad-card__media">
-                    <IconoCamion width={48} />
-                    {/* Reemplazamos u.id por u.id_material según Django */}
-                    <span className="unidad-card__codigo">{u.id_material}</span>
-                  </div>
-                  <div className="unidad-card__cuerpo">
+              {lista.map((u) => {
+                const foto = obtenerFotoUnidad(u)
+                return (
+                  <article className="unidad-card" key={u.id_material}>
+                    <div className="unidad-card__media">
+                      {foto ? (
+                        <img
+                          src={foto.src}
+                          alt={`Unidad ${u.id_material}${u.nombre ? ` - ${u.nombre}` : ''}`}
+                          className="unidad-card__img"
+                          style={{ objectPosition: foto.posicion }}
+                        />
+                      ) : (
+                        <IconoCamion width={48} />
+                      )}
+                      {/* Reemplazamos u.id por u.id_material según Django */}
+                      <span className="unidad-card__codigo">{u.id_material}</span>
+                    </div>
+                    <div className="unidad-card__cuerpo">
                     <div className="unidad-card__top">
                       <h3>{u.nombre}</h3>
                       <EstadoBadge estado={u.estado} />
@@ -111,7 +122,8 @@ export default function Unidades() {
                     </dl>
                   </div>
                 </article>
-              ))}
+                )
+              })}
             </div>
           )}
         </div>

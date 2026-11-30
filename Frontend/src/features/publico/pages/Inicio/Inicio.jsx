@@ -1,5 +1,6 @@
 import { useState, useEffect } from 'react'
 import { Link } from 'react-router-dom'
+import { obtenerFotoUnidad } from '../../../../data/contenidoPublico'
 import EstadoBadge from '../../../../components/ui/EstadoBadge'
 import EmergenciasResumen from '../../../../components/ui/EmergenciasResumen'
 import {
@@ -281,14 +282,30 @@ export default function Inicio() {
           <span className="eyebrow">Material mayor</span>
           <h2 className="titulo-seccion">Nuestras unidades</h2>
           <div className="unidades-preview">
-            {listaUnidades.slice(0, 3).map((u) => (
-              <article className="unidad-mini" key={u.id || u.codigo}>
-                <div className="unidad-mini__id">{u.codigo || u.id}</div>
-                <h3>{u.nombre || u.codigo}</h3>
-                <p>{u.tipo || u.descripcion}</p>
-                <EstadoBadge estado={u.estado} />
-              </article>
-            ))}
+            {listaUnidades.slice(0, 3).map((u) => {
+              const codigo = u.id_material || u.codigo || u.id
+              const foto = obtenerFotoUnidad(u)
+              return (
+                <article className="unidad-mini" key={codigo || u.nombre}>
+                  {foto && (
+                    <div className="unidad-mini__media">
+                      <img
+                        src={foto.src}
+                        alt={`Unidad ${codigo || u.nombre}`}
+                        style={{ objectPosition: foto.posicion }}
+                      />
+                      <span className="unidad-mini__id">{codigo}</span>
+                    </div>
+                  )}
+                  <div className="unidad-mini__cuerpo">
+                    {!foto && <div className="unidad-mini__id">{codigo}</div>}
+                    <h3>{u.nombre || codigo}</h3>
+                    <p>{u.especialidad || u.tipo || u.descripcion}</p>
+                    <EstadoBadge estado={u.estado} />
+                  </div>
+                </article>
+              )
+            })}
           </div>
           <Link to="/unidades" className="btn btn-fantasma" style={{ marginTop: 28 }}>
             Ver catálogo completo <IconoFlecha width={16} />

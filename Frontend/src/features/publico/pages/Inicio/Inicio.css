@@ -298,20 +298,58 @@
   background: var(--superficie);
   border: 1px solid var(--borde);
   border-radius: var(--radio);
-  padding: 26px;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  transition: var(--transicion);
+}
+
+.unidad-mini:hover {
+  border-color: var(--verde-osc);
+}
+
+.unidad-mini__media {
+  position: relative;
+  width: 100%;
+  height: 185px;
+  overflow: hidden;
+  background: var(--carbon);
+  border-bottom: 1px solid var(--borde);
+}
+
+.unidad-mini__media img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+
+.unidad-mini__cuerpo {
+  padding: 22px 26px 26px;
 }
 
 .unidad-mini__id {
   display: inline-block;
   font-family: var(--display);
   font-weight: 700;
-  font-size: 1.3rem;
+  font-size: 1.15rem;
   color: var(--verde);
   background: var(--carbon);
   border: 1px solid var(--borde);
   border-radius: var(--radio-sm);
-  padding: 6px 14px;
-  margin-bottom: 16px;
+  padding: 4px 12px;
+  margin-bottom: 14px;
+}
+
+.unidad-mini__media .unidad-mini__id {
+  position: absolute;
+  bottom: 12px;
+  left: 12px;
+  margin-bottom: 0;
+  color: #fff;
+  background: var(--verde);
+  border-color: transparent;
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.45);
 }
 
 .unidad-mini h3 {

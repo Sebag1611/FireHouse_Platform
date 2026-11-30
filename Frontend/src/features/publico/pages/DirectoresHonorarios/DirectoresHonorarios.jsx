@@ -7,44 +7,59 @@ import './DirectoresHonorarios.css'
  * Muestra a los directores honorarios con su foto y una breve
  * descripción de su cargo/aporte. Adaptado del sitio oficial de la
  * compañía, con el estilo de la plataforma.
- *
- * NOTA sobre las fotos: mientras no lleguen las imágenes oficiales,
- * cada tarjeta muestra un marco con silueta (placeholder). Cuando se
- * entreguen las fotos, basta con poner su ruta en el campo "foto"
- * de cada director (ver más abajo) y se reemplaza la silueta.
  */
 
 // Datos de los directores honorarios.
-// Para colocar una foto real: foto: '/directores/nombre.jpg'
-// (dejar la imagen en la carpeta public/directores/ del proyecto).
+// Las fotos se almacenan en public/directores/ y se referencian desde /directores/.
 const directores = [
   {
     nombre: 'Francisco J. Barrios Casas',
     cargo: 'Superintendente',
     descripcion:
       'Máxima autoridad honoraria de la compañía, reconocido por su trayectoria y servicio a la institución.',
-    foto: null,
+    foto: '/directores/francisco-barrios.jpg',
+  },
+  {
+    nombre: 'Hugo Morales Ovalle',
+    cargo: 'Director Honorario',
+    descripcion:
+      'Voluntario insigne de destacada trayectoria, reconocido por décadas de entrega y servicio a la Tercera Compañía.',
+    foto: '/directores/hugo-morales.jpg',
   },
   {
     nombre: 'Juan Henríquez Morales',
     cargo: 'Director Honorario',
     descripcion:
       'Distinguido por su compromiso y aporte al desarrollo de la Tercera Compañía a lo largo de los años.',
-    foto: null,
+    foto: '/directores/juan-henriquez.jpg',
   },
   {
     nombre: 'Iván Villagra Bravo',
     cargo: 'Director Honorario',
     descripcion:
       'Reconocido por su entrega y dedicación al servicio bomberil y a la comunidad calameña.',
-    foto: null,
+    foto: '/directores/ivan-villagra.jpg',
   },
   {
     nombre: 'Rubén Villagra Bravo',
     cargo: 'Director Honorario',
     descripcion:
       'Honrado por su vocación de servicio y su contribución al legado de la compañía.',
-    foto: null,
+    foto: '/directores/ruben-villagra.jpg',
+  },
+  {
+    nombre: 'Julio Delgado Gutiérrez',
+    cargo: 'Director Honorario',
+    descripcion:
+      'Reconocido por su liderazgo, trayectoria y permanente compromiso con la Tercera Compañía.',
+    foto: '/directores/julio-delgado.jpg',
+  },
+  {
+    nombre: 'Steve López Aguilera',
+    cargo: 'Director Honorario',
+    descripcion:
+      'Distinguido por su dedicada labor institucional y su valioso aporte al servicio de la compañía.',
+    foto: '/directores/steve-lopez.jpg',
   },
 ]
 
