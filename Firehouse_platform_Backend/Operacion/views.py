@@ -184,15 +184,17 @@ def desinscribir_curso(request):
             curso_id=id_curso
         )
         curso = inscripcion.curso
-        if curso.estado == "CERRADO" or curso.inscritos.count() >= curso.cupos:
-            return Response(
-                {"error": "El curso ya está cerrado y no permite desinscribirse."},
-                status=status.HTTP_400_BAD_REQUEST
-            )
         inscripcion.delete()
-        
+
+        if curso.estado == "CERRADO" and curso.inscritos.count() < curso.cupos:
+            curso.estado = "ABIERTO"
+            curso.save()
+
         return Response(
-            {"mensaje": "Desinscripción realizada con éxito"},
+            {
+                "mensaje": "Desinscripción realizada con éxito",
+                "estado": curso.estado,
+            },
             status=status.HTTP_200_OK
         )
     except Inscripcion_Curso.DoesNotExist:

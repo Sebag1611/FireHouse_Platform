@@ -81,12 +81,6 @@ export default function Cursos() {
 
   const ejecutarDesinscripcion = async (curso) => {
     const idCurso = curso.id_curso || curso.id
-    const lista = curso.inscritos || []
-    if (curso.estado === 'CERRADO' || lista.length >= curso.cupos) {
-      setConfirmacion(null)
-      mostrarToast('El curso ya está cerrado y no permite desinscribirse.', 'error')
-      return
-    }
 
     try {
       setProcesandoModal(true)
@@ -101,6 +95,7 @@ export default function Cursos() {
       })
 
       if (respuesta.ok) {
+        const data = await respuesta.json().catch(() => ({}))
         setCursos((prev) =>
           prev.map((c) => {
             const currId = c.id_curso || c.id
@@ -115,6 +110,7 @@ export default function Cursos() {
               ...c,
               inscritos: nuevosInscritos,
               inscritos_ruts: nuevosRuts,
+              estado: data.estado || (nuevosInscritos.length < c.cupos ? 'ABIERTO' : c.estado),
             }
           })
         )
@@ -135,12 +131,6 @@ export default function Cursos() {
   }
 
   const solicitarDesinscripcion = (curso) => {
-    const lista = curso.inscritos || []
-    if (curso.estado === 'CERRADO' || lista.length >= curso.cupos) {
-      mostrarToast('El curso ya está cerrado y no permite desinscribirse.', 'error')
-      return
-    }
-
     setConfirmacion({
       variante: 'desinscribir',
       titulo: '¿Anular tu inscripción al curso?',
@@ -437,16 +427,14 @@ export default function Cursos() {
                     >
                       <IconoCheck width={13} /> Ya estás inscrito
                     </button>
-                    {!cerrado && (
-                      <button
-                        type="button"
-                        className="btn-mini btn-mini--peligro"
-                        onClick={() => solicitarDesinscripcion(curso)}
-                        disabled={procesandoCurso === idActual}
-                      >
-                        Desinscribirse
-                      </button>
-                    )}
+                    <button
+                      type="button"
+                      className="btn-mini btn-mini--peligro"
+                      onClick={() => solicitarDesinscripcion(curso)}
+                      disabled={procesandoCurso === idActual}
+                    >
+                      {procesandoCurso === idActual ? 'Desinscribiendo...' : 'Desinscribirse'}
+                    </button>
                   </>
                 )}
                 {puedeInscribirse && !inscrito && !cerrado && (

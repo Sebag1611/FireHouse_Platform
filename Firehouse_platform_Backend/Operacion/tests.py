@@ -185,7 +185,7 @@ class CursoCreadorSerializerTestCase(TestCase):
         )
         self.assertEqual(res_des.status_code, 200)
 
-        # 2. Curso con 1 cupo: al inscribirse se cierra y ya no permite desinscribirse
+        # 2. Curso con 1 cupo: al inscribirse se cierra y al desinscribirse vuelve a abrirse
         res_crear_cerrado = self.client.post(
             "/api/Operacion/Cursos/crear/",
             {
@@ -212,4 +212,5 @@ class CursoCreadorSerializerTestCase(TestCase):
             {"id_curso": id_cerrado, "rut_bombero": self.persona.rut},
             format="json",
         )
-        self.assertEqual(res_des_cerrado.status_code, 400)
+        self.assertEqual(res_des_cerrado.status_code, 200)
+        self.assertEqual(res_des_cerrado.json()["estado"], "ABIERTO")
